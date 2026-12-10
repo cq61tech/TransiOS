@@ -1,0 +1,52 @@
+name: Build TransiOS APK
+
+on:
+  push:
+    branches: [ "main", "master" ]
+  pull_request:
+    branches: [ "main", "master" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Setup Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: 8.11.1
+
+      - name: Build Debug & Release APK
+        run: gradle assembleDebug assembleRelease --stacktrace
+
+      - name: Dump libxposed Signatures on Failure
+        if: failure()
+        run: |
+          API_JAR=$(find ~/.gradle/caches -name "*api-102*.jar" -o -name "*api-102*.aar" | head -n 1)
+          SVC_JAR=$(find ~/.gradle/caches -name "*service-102*.jar" -o -name "*service-102*.aar" | head -n 1)
+          echo "API: $API_JAR"
+          echo "SVC: $SVC_JAR"
+          if [[ "$API_JAR" == *.jar ]]; then
+            javap -cp "$API_JAR" io.github.libxposed.api.XposedModule io.github.libxposed.api.XposedInterface || true
+          fi
+          if [[ "$SVC_JAR" == *.aar ]]; then
+            unzip -p "$SVC_JAR" classes.jar > /tmp/svc.jar && javap -cp /tmp/svc.jar io.github.libxposed.service.XposedService io.github.libxposed.service.XposedServiceHelper || true
+          fi
+
+      - name: Upload APKs
+        uses: actions/upload-artifact@v4
+        with:
+          name: TransiOS-APKs
+          path: |
+            app/build/outputs/apk/debug/*.apk
+            app/build/outputs/apk/release/*.apk
