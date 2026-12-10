@@ -1,0 +1,66 @@
+<resources>
+    <string name="app_name">TransiOS</string>
+    <string name="banner_quote">Bazı şeyler kırılmadan değil, yeniden şekillenerek güzelleşir.</string>
+
+    <string name="tab_home">Ana Sayfa</string>
+    <string name="tab_statusbar">Durum Çubuğu</string>
+    <string name="tab_settings">Ayarlar</string>
+
+    <string name="status_active">LSPosed Modülü Aktif</string>
+    <string name="status_inactive">Modül LSPosed İçinde Aktif Değil</string>
+    <string name="status_active_sub">API %1$d bağlı, SystemUI hazır</string>
+    <string name="status_inactive_sub">LSPosed içinden TransiOS\'u açıp SystemUI seçin</string>
+
+    <string name="watchdog_title">SystemUI Koruması Devreye Girdi</string>
+    <string name="watchdog_desc">SystemUI art arda 5 kez çöktü. Cihazı korumak için TransiOS tüm hook\'ları geçici olarak durdurdu.</string>
+    <string name="watchdog_reenable">Modülü Yeniden Etkinleştir</string>
+
+    <string name="rom_warn_title">Custom ROM Uyarısı</string>
+    <string name="rom_warn_desc">Evolution X, crDroid veya Infinity X gibi yoğun özelleştirme içeren ROM\'lar durum çubuğu hook\'larıyla çakışabilir. ROM içindeki saat, pil ve ikon stillerini varsayılanda bırakın.</string>
+    <string name="dismiss">Kapat</string>
+
+    <string name="master_switch">TransiOS\'u Etkinleştir</string>
+    <string name="master_switch_sub">Tüm sistem yamaları için ana anahtar</string>
+    <string name="restart_systemui">SystemUI Yeniden Başlat</string>
+    <string name="restart_systemui_sub">Telefonu yeniden başlatmadan uygula (root gerekir)</string>
+
+    <string name="sb_enable">iOS Durum Çubuğu</string>
+    <string name="sb_enable_sub">Saat, düzen, çentik boşluğu ve ikon stillerini ayarla</string>
+    <string name="sb_era_title">iOS Dönem Stili</string>
+    <string name="sb_era_ios6">iOS 1-6</string>
+    <string name="sb_era_ios10">iOS 7-10</string>
+    <string name="sb_era_ios26">iOS 11-26</string>
+    <string name="sb_era_ios27">iOS 27</string>
+    <string name="sb_era_ipados">iPadOS</string>
+
+    <string name="sb_cutout_title">Ön Kamera / Çentik Konumu</string>
+    <string name="sb_cutout_auto">Otomatik</string>
+    <string name="sb_cutout_none">Yok</string>
+    <string name="sb_cutout_left">Sol</string>
+    <string name="sb_cutout_center">Orta</string>
+    <string name="sb_cutout_right">Sağ</string>
+
+    <string name="sb_clock_pos">Saat Konumu</string>
+    <string name="sb_clock_size">Saat Boyutu</string>
+    <string name="sb_clock_bold">Kalın iOS Saati</string>
+    <string name="sb_clock_pill">Mavi Saat Hapı</string>
+    <string name="sb_clock_seconds">Saniyeyi Göster</string>
+    <string name="sb_pad_start">Sol Kenar Boşluğu</string>
+    <string name="sb_pad_end">Sağ Kenar Boşluğu</string>
+    <string name="sb_cutout_margin">Çentik Güvenli Mesafesi</string>
+
+    <string name="dock_section">Alt panel</string>
+    <string name="dock_style">Dock Stili</string>
+    <string name="dock_style_blur">Blur (iOS 18)</string>
+    <string name="dock_style_liquid">Liquid Glass (iOS 26)</string>
+    <string name="dock_floating">Yüzen dock</string>
+    <string name="dock_floating_sub">Alt paneli yüzen bir hap şekline çevirir</string>
+    <string name="dock_width">Genişlik</string>
+    <string name="dock_height">Yükseklik</string>
+    <string name="dock_opacity">Opaklık</string>
+    <string name="dock_font_size">Yazı boyutu</string>
+    <string name="dock_bottom_margin">Alttan uzaklık</string>
+    <string name="dock_hide_scroll">Kaydırırken gizle</string>
+    <string name="dock_hide_scroll_sub">Aşağı kaydırınca gizlenir, yukarı kaydırınca geri gelir</string>
+    <string name="dock_show_labels">Yazıları göster</string>
+</resources>

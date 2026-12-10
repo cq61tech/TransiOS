@@ -1,0 +1,66 @@
+<resources>
+    <string name="app_name">TransiOS</string>
+    <string name="banner_quote">Некоторые вещи становятся прекраснее не ломаясь, а обретая новую форму.</string>
+
+    <string name="tab_home">Главная</string>
+    <string name="tab_statusbar">Статус-бар</string>
+    <string name="tab_settings">Настройки</string>
+
+    <string name="status_active">Модуль LSPosed активен</string>
+    <string name="status_inactive">Модуль не активен в LSPosed</string>
+    <string name="status_active_sub">API %1$d подключен, SystemUI готов</string>
+    <string name="status_inactive_sub">Включите TransiOS и отметьте SystemUI в LSPosed</string>
+
+    <string name="watchdog_title">Сработала защита SystemUI</string>
+    <string name="watchdog_desc">SystemUI перезапустился 5 раз подряд. TransiOS приостановил все хуки для защиты устройства.</string>
+    <string name="watchdog_reenable">Включить модуль снова</string>
+
+    <string name="rom_warn_title">Предупреждение для Custom ROM</string>
+    <string name="rom_warn_desc">Прошивки с глубокой кастомизацией (Evolution X, crDroid, Infinity X) могут конфликтовать со статус-баром. Оставьте стили часов и батареи ROM по умолчанию.</string>
+    <string name="dismiss">Скрыть</string>
+
+    <string name="master_switch">Включить TransiOS</string>
+    <string name="master_switch_sub">Главный переключатель всех системных хуков</string>
+    <string name="restart_systemui">Перезапустить SystemUI</string>
+    <string name="restart_systemui_sub">Применить без перезагрузки (нужен root)</string>
+
+    <string name="sb_enable">Статус-бар iOS</string>
+    <string name="sb_enable_sub">Настройка часов, отступов, выреза и стиля иконок</string>
+    <string name="sb_era_title">Стиль эпохи iOS</string>
+    <string name="sb_era_ios6">iOS 1-6</string>
+    <string name="sb_era_ios10">iOS 7-10</string>
+    <string name="sb_era_ios26">iOS 11-26</string>
+    <string name="sb_era_ios27">iOS 27</string>
+    <string name="sb_era_ipados">iPadOS</string>
+
+    <string name="sb_cutout_title">Положение камеры / выреза</string>
+    <string name="sb_cutout_auto">Авто</string>
+    <string name="sb_cutout_none">Нет</string>
+    <string name="sb_cutout_left">Слева</string>
+    <string name="sb_cutout_center">По центру</string>
+    <string name="sb_cutout_right">Справа</string>
+
+    <string name="sb_clock_pos">Положение часов</string>
+    <string name="sb_clock_size">Размер часов</string>
+    <string name="sb_clock_bold">Жирные часы iOS</string>
+    <string name="sb_clock_pill">Синяя капсула часов</string>
+    <string name="sb_clock_seconds">Показывать секунды</string>
+    <string name="sb_pad_start">Отступ слева</string>
+    <string name="sb_pad_end">Отступ справа</string>
+    <string name="sb_cutout_margin">Безопасный отступ выреза</string>
+
+    <string name="dock_section">Нижняя панель</string>
+    <string name="dock_style">Стиль дока</string>
+    <string name="dock_style_blur">Размытие (iOS 18)</string>
+    <string name="dock_style_liquid">Liquid Glass (iOS 26)</string>
+    <string name="dock_floating">Плавающий док</string>
+    <string name="dock_floating_sub">Превращает нижнюю панель в плавающую капсулу</string>
+    <string name="dock_width">Ширина</string>
+    <string name="dock_height">Высота</string>
+    <string name="dock_opacity">Прозрачность</string>
+    <string name="dock_font_size">Размер текста</string>
+    <string name="dock_bottom_margin">Отступ снизу</string>
+    <string name="dock_hide_scroll">Скрывать при прокрутке</string>
+    <string name="dock_hide_scroll_sub">Скрывается при прокрутке вниз, возвращается вверх</string>
+    <string name="dock_show_labels">Показывать подписи</string>
+</resources>

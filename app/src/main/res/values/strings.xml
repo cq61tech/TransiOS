@@ -1,0 +1,66 @@
+<resources>
+    <string name="app_name">TransiOS</string>
+    <string name="banner_quote">Some things become beautiful not by breaking, but by taking a new shape.</string>
+
+    <string name="tab_home">Home</string>
+    <string name="tab_statusbar">Status Bar</string>
+    <string name="tab_settings">Settings</string>
+
+    <string name="status_active">LSPosed Module Active</string>
+    <string name="status_inactive">Module Not Active in LSPosed</string>
+    <string name="status_active_sub">API %1$d connected, SystemUI ready</string>
+    <string name="status_inactive_sub">Enable TransiOS and tick SystemUI in LSPosed</string>
+
+    <string name="watchdog_title">SystemUI Protection Triggered</string>
+    <string name="watchdog_desc">SystemUI restarted 5 times consecutively. TransiOS paused all hooks to keep your device safe.</string>
+    <string name="watchdog_reenable">Re-enable Module</string>
+
+    <string name="rom_warn_title">Custom ROM Notice</string>
+    <string name="rom_warn_desc">ROMs with heavy built-in tweaks (Evolution X, crDroid, Infinity X) may conflict with status bar hooks. Keep ROM clock, battery and icon styles on stock defaults.</string>
+    <string name="dismiss">Dismiss</string>
+
+    <string name="master_switch">Enable TransiOS</string>
+    <string name="master_switch_sub">Master toggle for all system hooks</string>
+    <string name="restart_systemui">Restart SystemUI</string>
+    <string name="restart_systemui_sub">Apply layout hooks without rebooting (requires root)</string>
+
+    <string name="sb_enable">iOS Status Bar</string>
+    <string name="sb_enable_sub">Customize status bar clock, layout and icons</string>
+    <string name="sb_era_title">iOS Era Style</string>
+    <string name="sb_era_ios6">iOS 1-6</string>
+    <string name="sb_era_ios10">iOS 7-10</string>
+    <string name="sb_era_ios26">iOS 11-26</string>
+    <string name="sb_era_ios27">iOS 27</string>
+    <string name="sb_era_ipados">iPadOS</string>
+
+    <string name="sb_cutout_title">Front Camera / Cutout Position</string>
+    <string name="sb_cutout_auto">Auto</string>
+    <string name="sb_cutout_none">None</string>
+    <string name="sb_cutout_left">Left</string>
+    <string name="sb_cutout_center">Center</string>
+    <string name="sb_cutout_right">Right</string>
+
+    <string name="sb_clock_pos">Clock Position</string>
+    <string name="sb_clock_size">Clock Size</string>
+    <string name="sb_clock_bold">Bold iOS Clock</string>
+    <string name="sb_clock_pill">Blue Clock Pill</string>
+    <string name="sb_clock_seconds">Show Seconds</string>
+    <string name="sb_pad_start">Left Padding</string>
+    <string name="sb_pad_end">Right Padding</string>
+    <string name="sb_cutout_margin">Cutout Safe Margin</string>
+
+    <string name="dock_section">Bottom Bar</string>
+    <string name="dock_style">Dock Material</string>
+    <string name="dock_style_blur">Blur (iOS 18)</string>
+    <string name="dock_style_liquid">Liquid Glass (iOS 26)</string>
+    <string name="dock_floating">Floating Dock</string>
+    <string name="dock_floating_sub">Turns the bottom bar into a floating pill</string>
+    <string name="dock_width">Width</string>
+    <string name="dock_height">Height</string>
+    <string name="dock_opacity">Opacity</string>
+    <string name="dock_font_size">Label Size</string>
+    <string name="dock_bottom_margin">Bottom Margin</string>
+    <string name="dock_hide_scroll">Hide on Scroll</string>
+    <string name="dock_hide_scroll_sub">Hides when scrolling down, returns when scrolling up</string>
+    <string name="dock_show_labels">Show Labels</string>
+</resources>
