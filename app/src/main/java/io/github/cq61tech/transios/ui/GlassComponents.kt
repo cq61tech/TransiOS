@@ -1,11 +1,15 @@
 package io.github.cq61tech.transios.ui
 
+import android.graphics.RenderEffect
 import android.graphics.RuntimeShader
+import android.graphics.Shader
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.Spring
 import androidx.compose.animation.core.animateDpAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.spring
 import androidx.compose.foundation.Canvas
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -33,30 +37,50 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ShaderBrush
+import androidx.compose.ui.graphics.asComposeRenderEffect
+import androidx.compose.ui.graphics.drawscope.translate
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.GraphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.layout.positionInRoot
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
+import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import coil3.ImageLoader
 import coil3.compose.AsyncImage
 import coil3.gif.AnimatedImageDecoder
 import coil3.request.ImageRequest
+import io.github.cq61tech.transios.R
 import io.github.cq61tech.transios.data.DockStyle
 import io.github.cq61tech.transios.data.TransiOSConfig
 import kotlin.math.roundToInt
@@ -66,31 +90,65 @@ object IosColors {
     val SystemGreen = Color(0xFF30D158)
     val SystemOrange = Color(0xFFFF9F0A)
     val SystemRed = Color(0xFFFF453A)
-    val CanvasBgTop = Color(0xFF070D1A)
-    val CanvasBgBottom = Color(0xFF0D1729)
-    val GlassCard = Color(0xAA162033)
-    val GlassCardBorder = Color(0x33FFFFFF)
-    val GlassDivider = Color(0x1EFFFFFF)
-    val TextPrimary = Color(0xFFF5F8FF)
-    val TextSecondary = Color(0xFF9FB0CC)
+
+    val AmoledBg = Color(0xFF000000)
+    val CardSurface = Color(0xFF141416)
+    val CardElevated = Color(0xFF1C1C1E)
+    val CardBorder = Color(0x1EFFFFFF)
+    val HairlineDivider = Color(0x18FFFFFF)
+    val SwitchOff = Color(0xFF39393D)
+    val SliderTrack = Color(0xFF3A3A3C)
+
+    val TextPrimary = Color(0xFFFFFFFF)
+    val TextSecondary = Color(0xFF8E8E93)
+    val TextTertiary = Color(0xFF636366)
 }
 
-private const val LIQUID_GLASS_AGSL = """
+private const val LIQUID_GLASS_OPTICS_AGSL = """
 uniform float2 uSize;
 uniform float uAlpha;
 
 half4 main(float2 fragCoord) {
     float2 uv = fragCoord / max(uSize, float2(1.0));
-    float topHighlight = smoothstep(0.45, 0.0, uv.y) * 0.24;
-    float bottomRim = smoothstep(0.70, 1.0, uv.y) * 0.14;
-    float edgeX = pow(abs(uv.x - 0.5) * 2.0, 3.0) * 0.16;
-    float caustic = sin(uv.x * 6.28318 + uv.y * 2.4) * 0.035 + 0.035;
-
-    float3 tint = float3(0.42, 0.72, 1.0) * (0.14 + caustic) + float3(1.0) * (topHighlight + bottomRim + edgeX);
-    float alpha = clamp((0.24 + topHighlight + edgeX) * uAlpha, 0.0, 0.85);
-    return half4(tint * alpha, alpha);
+    float topSpecular = smoothstep(0.32, 0.0, uv.y) * 0.16;
+    float bottomRim = smoothstep(0.76, 1.0, uv.y) * 0.09;
+    float sideLens = pow(abs(uv.x - 0.5) * 2.0, 4.0) * 0.10;
+    float sheen = clamp((topSpecular + bottomRim + sideLens) * uAlpha, 0.0, 0.42);
+    return half4(float3(sheen), sheen);
 }
 """
+
+@Composable
+fun BackdropBlurSurface(
+    backdropLayer: GraphicsLayer,
+    backdropTick: Long,
+    blurRadius: Dp,
+    originInRoot: Offset,
+    modifier: Modifier = Modifier
+) {
+    val density = LocalDensity.current
+    val radiusPx = with(density) { blurRadius.toPx().coerceAtLeast(1f) }
+    val blurEffect = remember(radiusPx) {
+        RenderEffect.createBlurEffect(radiusPx, radiusPx, Shader.TileMode.MIRROR)
+            .asComposeRenderEffect()
+    }
+
+    Canvas(
+        modifier = modifier
+            .clipToBounds()
+            .graphicsLayer {
+                renderEffect = blurEffect
+                clip = true
+            }
+    ) {
+        val tick = backdropTick
+        if (tick >= 0L && backdropLayer.size.width > 0 && backdropLayer.size.height > 0) {
+            translate(left = -originInRoot.x, top = -originInRoot.y) {
+                drawLayer(backdropLayer)
+            }
+        }
+    }
+}
 
 @Composable
 fun FrozenTopBar(
@@ -98,75 +156,108 @@ fun FrozenTopBar(
     versionLabel: String,
     actionIcon: ImageVector,
     actionContentDesc: String,
-    onActionClick: () -> Unit
+    backdropLayer: GraphicsLayer,
+    backdropTick: Long,
+    onActionClick: () -> Unit,
+    modifier: Modifier = Modifier
 ) {
     Box(
-        modifier = Modifier
+        modifier = modifier
             .fillMaxWidth()
-            .background(
-                Brush.verticalGradient(
-                    listOf(
-                        Color(0xE00A1426),
-                        Color(0xB80E1B33)
+            .clipToBounds()
+    ) {
+        BackdropBlurSurface(
+            backdropLayer = backdropLayer,
+            backdropTick = backdropTick,
+            blurRadius = 26.dp,
+            originInRoot = Offset.Zero,
+            modifier = Modifier.matchParentSize()
+        )
+
+        Box(
+            modifier = Modifier
+                .matchParentSize()
+                .background(
+                    Brush.verticalGradient(
+                        listOf(
+                            Color(0xCC000000),
+                            Color(0x990A0A0C)
+                        )
                     )
                 )
-            )
-            .drawBehind {
-                drawLine(
-                    color = Color(0x38A7D3FF),
-                    start = Offset(0f, size.height),
-                    end = Offset(size.width, size.height),
-                    strokeWidth = 1.dp.toPx()
-                )
-            }
-            .statusBarsPadding()
-            .padding(horizontal = 20.dp, vertical = 14.dp)
-    ) {
+                .drawBehind {
+                    drawLine(
+                        color = Color(0x1EFFFFFF),
+                        start = Offset(0f, size.height),
+                        end = Offset(size.width, size.height),
+                        strokeWidth = 0.75.dp.toPx()
+                    )
+                }
+        )
+
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 16.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
             Row(verticalAlignment = Alignment.CenterVertically) {
+                Image(
+                    painter = painterResource(id = R.drawable.ic_transios_logo),
+                    contentDescription = title,
+                    contentScale = ContentScale.Crop,
+                    modifier = Modifier
+                        .size(30.dp)
+                        .clip(RoundedCornerShape(8.dp))
+                        .border(0.75.dp, Color(0x28FFFFFF), RoundedCornerShape(8.dp))
+                )
+                Spacer(Modifier.width(10.dp))
                 Text(
                     text = title,
                     color = IosColors.TextPrimary,
-                    fontSize = 24.sp,
+                    fontSize = 18.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-0.4).sp
+                    letterSpacing = (-0.3).sp
                 )
-                Spacer(Modifier.width(8.dp))
+            }
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
                 Box(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(Color(0x2B0A84FF))
-                        .border(1.dp, Color(0x660A84FF), RoundedCornerShape(999.dp))
-                        .padding(horizontal = 8.dp, vertical = 3.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x991C1C1E))
+                        .border(0.8.dp, Color(0x24FFFFFF), RoundedCornerShape(12.dp))
+                        .padding(horizontal = 11.dp, vertical = 7.dp)
                 ) {
                     Text(
                         text = versionLabel,
-                        color = Color(0xFF7EC2FF),
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold
+                        color = Color(0xFFE5E5EA),
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium
                     )
                 }
-            }
 
-            Box(
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(Color(0x26FFFFFF))
-                    .border(1.dp, Color(0x3DFFFFFF), CircleShape)
-                    .clickable(onClick = onActionClick),
-                contentAlignment = Alignment.Center
-            ) {
-                Icon(
-                    imageVector = actionIcon,
-                    contentDescription = actionContentDesc,
-                    tint = IosColors.TextPrimary,
-                    modifier = Modifier.size(20.dp)
-                )
+                Box(
+                    modifier = Modifier
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0x991C1C1E))
+                        .border(0.8.dp, Color(0x24FFFFFF), RoundedCornerShape(12.dp))
+                        .clickable(onClick = onActionClick),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Icon(
+                        imageVector = actionIcon,
+                        contentDescription = actionContentDesc,
+                        tint = Color(0xFFE5E5EA),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
             }
         }
     }
@@ -194,27 +285,25 @@ fun SkyQuoteBanner(
         modifier = modifier
             .fillMaxWidth()
             .height(188.dp)
-            .clip(RoundedCornerShape(26.dp))
-            .border(1.dp, Color(0x45FFFFFF), RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(24.dp))
+            .border(0.8.dp, Color(0x28FFFFFF), RoundedCornerShape(24.dp))
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             drawRect(
                 brush = Brush.linearGradient(
                     colors = listOf(
-                        Color(0xFF071B38),
-                        Color(0xFF0E396A),
-                        Color(0xFF194B7C)
+                        Color(0xFF071934),
+                        Color(0xFF0E325C),
+                        Color(0xFF164370)
                     )
                 )
             )
             val stars = listOf(
-                Offset(0.14f, 0.22f) to 2.2f,
-                Offset(0.32f, 0.16f) to 1.8f,
-                Offset(0.55f, 0.28f) to 3.0f,
-                Offset(0.78f, 0.18f) to 2.4f,
-                Offset(0.86f, 0.42f) to 1.6f,
-                Offset(0.24f, 0.56f) to 2.0f,
-                Offset(0.66f, 0.50f) to 1.7f
+                Offset(0.14f, 0.22f) to 2.0f,
+                Offset(0.32f, 0.16f) to 1.6f,
+                Offset(0.55f, 0.28f) to 2.6f,
+                Offset(0.78f, 0.18f) to 2.2f,
+                Offset(0.86f, 0.42f) to 1.5f
             )
             stars.forEach { (pos, radius) ->
                 drawCircle(
@@ -242,9 +331,9 @@ fun SkyQuoteBanner(
                 .fillMaxSize()
                 .background(
                     Brush.verticalGradient(
-                        0.0f to Color(0x14000000),
-                        0.45f to Color(0x40050B16),
-                        1.0f to Color(0xCC040914)
+                        0.0f to Color(0x10000000),
+                        0.45f to Color(0x3D000000),
+                        1.0f to Color(0xCC000000)
                     )
                 )
         )
@@ -273,18 +362,18 @@ fun GlassSectionCard(
         modifier = modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(22.dp))
-            .background(IosColors.GlassCard)
-            .border(1.dp, IosColors.GlassCardBorder, RoundedCornerShape(22.dp))
+            .background(IosColors.CardSurface)
+            .border(0.8.dp, IosColors.CardBorder, RoundedCornerShape(22.dp))
             .padding(horizontal = 16.dp, vertical = 14.dp)
     ) {
         if (title != null) {
             Text(
                 text = title,
-                color = Color(0xFF7EC2FF),
+                color = IosColors.TextSecondary,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 0.2.sp,
-                modifier = Modifier.padding(bottom = 10.dp)
+                letterSpacing = 0.1.sp,
+                modifier = Modifier.padding(bottom = 12.dp)
             )
         }
         content()
@@ -296,9 +385,9 @@ fun GlassDivider() {
     Box(
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp)
-            .height(0.8.dp)
-            .background(IosColors.GlassDivider)
+            .padding(vertical = 11.dp)
+            .height(0.6.dp)
+            .background(IosColors.HairlineDivider)
     )
 }
 
@@ -309,7 +398,7 @@ fun IosSwitch(
     modifier: Modifier = Modifier
 ) {
     val trackColor by animateColorAsState(
-        targetValue = if (checked) IosColors.SystemBlue else Color(0xFF2D3952),
+        targetValue = if (checked) IosColors.SystemBlue else IosColors.SwitchOff,
         label = "switchTrack"
     )
     val thumbOffset by animateDpAsState(
@@ -324,7 +413,6 @@ fun IosSwitch(
             .height(31.dp)
             .clip(CircleShape)
             .background(trackColor)
-            .border(1.dp, Color(0x28FFFFFF), CircleShape)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -336,7 +424,7 @@ fun IosSwitch(
             modifier = Modifier
                 .offset(x = thumbOffset)
                 .size(27.dp)
-                .shadow(4.dp, CircleShape)
+                .shadow(3.dp, CircleShape)
                 .clip(CircleShape)
                 .background(Color.White)
         )
@@ -400,14 +488,14 @@ fun IosSliderRow(
             Text(
                 text = title,
                 color = IosColors.TextPrimary,
-                fontSize = 14.sp,
+                fontSize = 14.5.sp,
                 fontWeight = FontWeight.Medium
             )
             Text(
                 text = valueLabel,
-                color = Color(0xFF7EC2FF),
+                color = IosColors.TextSecondary,
                 fontSize = 13.sp,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             )
         }
         Spacer(Modifier.height(8.dp))
@@ -432,26 +520,33 @@ fun IosSliderRow(
         ) {
             Canvas(modifier = Modifier.fillMaxSize()) {
                 val trackY = size.height / 2f
-                val trackHeight = 6.dp.toPx()
+                val trackHeight = 4.dp.toPx()
                 val radius = trackHeight / 2f
-                val thumbX = fraction * size.width
+                val thumbRadius = 11.dp.toPx()
+                val usableW = (size.width - thumbRadius * 2f).coerceAtLeast(1f)
+                val thumbX = thumbRadius + fraction * usableW
 
                 drawRoundRect(
-                    color = Color(0xFF283550),
+                    color = IosColors.SliderTrack,
                     topLeft = Offset(0f, trackY - radius),
-                    size = androidx.compose.ui.geometry.Size(size.width, trackHeight),
+                    size = Size(size.width, trackHeight),
                     cornerRadius = CornerRadius(radius, radius)
                 )
                 drawRoundRect(
                     color = IosColors.SystemBlue,
                     topLeft = Offset(0f, trackY - radius),
-                    size = androidx.compose.ui.geometry.Size(thumbX.coerceAtLeast(trackHeight), trackHeight),
+                    size = Size(thumbX.coerceAtLeast(trackHeight), trackHeight),
                     cornerRadius = CornerRadius(radius, radius)
                 )
                 drawCircle(
+                    color = Color(0x40000000),
+                    radius = thumbRadius + 1.dp.toPx(),
+                    center = Offset(thumbX, trackY + 1.dp.toPx())
+                )
+                drawCircle(
                     color = Color.White,
-                    radius = 10.dp.toPx(),
-                    center = Offset(thumbX.coerceIn(10.dp.toPx(), size.width - 10.dp.toPx()), trackY)
+                    radius = thumbRadius,
+                    center = Offset(thumbX, trackY)
                 )
             }
         }
@@ -467,19 +562,26 @@ fun <T> IosSegmentedRow(
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF10192B))
-            .border(1.dp, Color(0x24FFFFFF), RoundedCornerShape(14.dp))
+            .clip(RoundedCornerShape(12.dp))
+            .background(Color(0xFF1C1C1E))
+            .border(0.75.dp, Color(0x1AFFFFFF), RoundedCornerShape(12.dp))
             .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(4.dp)
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
         items.forEach { (item, label) ->
             val active = item == selected
             Box(
                 modifier = Modifier
                     .weight(1f)
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (active) IosColors.SystemBlue else Color.Transparent)
+                    .clip(RoundedCornerShape(9.dp))
+                    .background(if (active) Color(0xFF333336) else Color.Transparent)
+                    .then(
+                        if (active) {
+                            Modifier.border(0.6.dp, Color(0x28FFFFFF), RoundedCornerShape(9.dp))
+                        } else {
+                            Modifier
+                        }
+                    )
                     .clickable { onSelect(item) }
                     .padding(vertical = 8.dp, horizontal = 4.dp),
                 contentAlignment = Alignment.Center
@@ -508,20 +610,54 @@ fun TransiOSDock(
     selectedIndex: Int,
     config: TransiOSConfig,
     visible: Boolean,
+    backdropLayer: GraphicsLayer,
+    backdropTick: Long,
     onSelect: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val opacity = (config.dockOpacityPercent / 100f).coerceIn(0.2f, 1f)
-    val shape = if (config.dockFloating) RoundedCornerShape(999.dp) else RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-    val widthFraction = if (config.dockFloating) (config.dockWidthPercent / 100f).coerceIn(0.6f, 1f) else 1f
+    val haptic = LocalHapticFeedback.current
+    val opacity = (config.dockOpacityPercent / 100f).coerceIn(0.25f, 1f)
+    val isLiquid = config.dockStyle == DockStyle.LIQUID_GLASS
+    val shape = if (config.dockFloating) {
+        RoundedCornerShape(999.dp)
+    } else {
+        RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+    }
+    val widthFraction = if (config.dockFloating) {
+        (config.dockWidthPercent / 100f).coerceIn(0.6f, 1f)
+    } else {
+        1f
+    }
     val bottomPadding: Dp = if (config.dockFloating) config.dockBottomMarginDp.dp else 0.dp
+
     val hiddenOffset by animateDpAsState(
-        targetValue = if (visible) 0.dp else (config.dockHeightDp + config.dockBottomMarginDp + 48).dp,
-        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.85f),
+        targetValue = if (visible) 0.dp else (config.dockHeightDp + config.dockBottomMarginDp + 56).dp,
+        animationSpec = spring(stiffness = Spring.StiffnessMediumLow, dampingRatio = 0.86f),
         label = "dockSlide"
     )
 
-    val liquidShader = remember { RuntimeShader(LIQUID_GLASS_AGSL) }
+    var dockPosInRoot by remember { mutableStateOf(Offset.Zero) }
+    var innerWidthPx by remember { mutableFloatStateOf(0f) }
+    var isDragging by remember { mutableStateOf(false) }
+    var dragFloatIndex by remember { mutableFloatStateOf(selectedIndex.toFloat()) }
+    var lastHoveredIndex by remember { mutableIntStateOf(selectedIndex) }
+
+    val targetFloatIndex = if (isDragging) dragFloatIndex else selectedIndex.toFloat()
+    val animatedIndex by animateFloatAsState(
+        targetValue = targetFloatIndex,
+        animationSpec = spring(
+            dampingRatio = if (isDragging) 0.90f else 0.72f,
+            stiffness = if (isDragging) Spring.StiffnessHigh else Spring.StiffnessMediumLow
+        ),
+        label = "dockPillPos"
+    )
+    val capsuleScale by animateFloatAsState(
+        targetValue = if (isDragging && isLiquid) 1.06f else if (isDragging) 1.03f else 1f,
+        animationSpec = spring(dampingRatio = 0.72f, stiffness = Spring.StiffnessMedium),
+        label = "dockCapsuleScale"
+    )
+
+    val liquidShader = remember { RuntimeShader(LIQUID_GLASS_OPTICS_AGSL) }
 
     Box(
         modifier = modifier
@@ -534,100 +670,195 @@ fun TransiOSDock(
             modifier = Modifier
                 .fillMaxWidth(widthFraction)
                 .height(config.dockHeightDp.dp)
+                .onGloballyPositioned { coords ->
+                    dockPosInRoot = coords.positionInRoot()
+                }
                 .shadow(
-                    elevation = if (config.dockFloating) 18.dp else 8.dp,
+                    elevation = if (config.dockFloating) 20.dp else 8.dp,
                     shape = shape,
-                    ambientColor = Color(0x88000000),
-                    spotColor = Color(0xAA000000)
+                    ambientColor = Color(0xB3000000),
+                    spotColor = Color(0xCC000000)
                 )
                 .clip(shape)
-                .background(
-                    if (config.dockStyle == DockStyle.BLUR) {
-                        Color(0xFF172338).copy(alpha = 0.84f * opacity)
-                    } else {
-                        Color(0xFF0E1B30).copy(alpha = 0.56f * opacity)
-                    }
-                )
-                .drawBehind {
-                    if (config.dockStyle == DockStyle.LIQUID_GLASS) {
-                        liquidShader.setFloatUniform("uSize", size.width, size.height)
-                        liquidShader.setFloatUniform("uAlpha", opacity)
-                        drawRect(brush = ShaderBrush(liquidShader))
-                    } else {
-                        drawRect(
-                            brush = Brush.verticalGradient(
-                                listOf(
-                                    Color.White.copy(alpha = 0.14f * opacity),
-                                    Color.Transparent
-                                )
-                            )
-                        )
-                    }
-                }
-                .border(
-                    width = if (config.dockStyle == DockStyle.LIQUID_GLASS) 1.2.dp else 0.8.dp,
-                    brush = Brush.verticalGradient(
-                        if (config.dockStyle == DockStyle.LIQUID_GLASS) {
-                            listOf(
-                                Color.White.copy(alpha = 0.62f * opacity),
-                                Color(0xFF74BEFF).copy(alpha = 0.25f * opacity),
-                                Color.White.copy(alpha = 0.35f * opacity)
-                            )
-                        } else {
-                            listOf(
-                                Color.White.copy(alpha = 0.24f * opacity),
-                                Color.White.copy(alpha = 0.08f * opacity)
-                            )
-                        }
-                    ),
-                    shape = shape
-                )
-                .padding(horizontal = 8.dp, vertical = 6.dp)
         ) {
-            Row(
-                modifier = Modifier.fillMaxSize(),
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceEvenly
-            ) {
-                tabs.forEachIndexed { index, tab ->
-                    val active = index == selectedIndex
-                    val pillColor by animateColorAsState(
-                        targetValue = when {
-                            active && config.dockStyle == DockStyle.LIQUID_GLASS -> Color(0x450A84FF)
-                            active -> Color(0x33FFFFFF)
-                            else -> Color.Transparent
-                        },
-                        label = "tabPill"
+            BackdropBlurSurface(
+                backdropLayer = backdropLayer,
+                backdropTick = backdropTick,
+                blurRadius = if (isLiquid) 20.dp else 30.dp,
+                originInRoot = dockPosInRoot,
+                modifier = Modifier.matchParentSize()
+            )
+
+            Box(
+                modifier = Modifier
+                    .matchParentSize()
+                    .background(
+                        if (isLiquid) {
+                            Color(0xFF101012).copy(alpha = 0.54f * opacity)
+                        } else {
+                            Color(0xFF141416).copy(alpha = 0.72f * opacity)
+                        }
                     )
-                    Column(
-                        modifier = Modifier
-                            .weight(1f)
-                            .fillMaxHeight()
-                            .clip(RoundedCornerShape(999.dp))
-                            .background(pillColor)
-                            .clickable(
-                                interactionSource = remember { MutableInteractionSource() },
-                                indication = null
-                            ) { onSelect(index) },
-                        horizontalAlignment = Alignment.CenterHorizontally,
-                        verticalArrangement = Arrangement.Center
-                    ) {
-                        Icon(
-                            imageVector = tab.icon,
-                            contentDescription = tab.title,
-                            tint = if (active) Color(0xFF69B9FF) else IosColors.TextSecondary,
-                            modifier = Modifier.size(if (config.dockShowLabels) 22.dp else 25.dp)
+                    .drawBehind {
+                        if (isLiquid) {
+                            liquidShader.setFloatUniform("uSize", size.width, size.height)
+                            liquidShader.setFloatUniform("uAlpha", opacity)
+                            drawRect(brush = ShaderBrush(liquidShader))
+                        }
+                    }
+                    .border(
+                        width = if (isLiquid) 1.dp else 0.8.dp,
+                        brush = Brush.verticalGradient(
+                            if (isLiquid) {
+                                listOf(
+                                    Color.White.copy(alpha = 0.34f * opacity),
+                                    Color.White.copy(alpha = 0.10f * opacity),
+                                    Color.White.copy(alpha = 0.22f * opacity)
+                                )
+                            } else {
+                                listOf(
+                                    Color.White.copy(alpha = 0.18f * opacity),
+                                    Color.White.copy(alpha = 0.08f * opacity)
+                                )
+                            }
+                        ),
+                        shape = shape
+                    )
+            )
+
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(horizontal = 6.dp, vertical = 5.dp)
+                    .onSizeChanged { innerWidthPx = it.width.toFloat() }
+                    .pointerInput(tabs.size, innerWidthPx) {
+                        detectTapGestures { offset ->
+                            if (innerWidthPx <= 0f) return@detectTapGestures
+                            val slotW = innerWidthPx / tabs.size
+                            val idx = (offset.x / slotW).toInt().coerceIn(0, tabs.lastIndex)
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onSelect(idx)
+                        }
+                    }
+                    .pointerInput(tabs.size, innerWidthPx) {
+                        detectHorizontalDragGestures(
+                            onDragStart = { offset ->
+                                if (innerWidthPx <= 0f) return@detectHorizontalDragGestures
+                                val slotW = innerWidthPx / tabs.size
+                                isDragging = true
+                                val raw = ((offset.x / slotW) - 0.5f).coerceIn(0f, tabs.lastIndex.toFloat())
+                                dragFloatIndex = raw
+                                lastHoveredIndex = raw.roundToInt().coerceIn(0, tabs.lastIndex)
+                            },
+                            onHorizontalDrag = { change, _ ->
+                                change.consume()
+                                if (innerWidthPx <= 0f) return@detectHorizontalDragGestures
+                                val slotW = innerWidthPx / tabs.size
+                                val raw = ((change.position.x / slotW) - 0.5f).coerceIn(0f, tabs.lastIndex.toFloat())
+                                dragFloatIndex = raw
+                                val hovered = raw.roundToInt().coerceIn(0, tabs.lastIndex)
+                                if (hovered != lastHoveredIndex) {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    lastHoveredIndex = hovered
+                                    onSelect(hovered)
+                                }
+                            },
+                            onDragEnd = {
+                                val finalIdx = dragFloatIndex.roundToInt().coerceIn(0, tabs.lastIndex)
+                                onSelect(finalIdx)
+                                isDragging = false
+                            },
+                            onDragCancel = {
+                                isDragging = false
+                            }
                         )
-                        if (config.dockShowLabels) {
-                            Spacer(Modifier.height(2.dp))
-                            Text(
-                                text = tab.title,
-                                color = if (active) Color.White else IosColors.TextSecondary,
-                                fontSize = config.dockFontSizeSp.sp,
-                                fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
+                    }
+            ) {
+                val slotW = if (tabs.isNotEmpty()) innerWidthPx / tabs.size else 0f
+
+                Box(
+                    modifier = Modifier
+                        .offset { IntOffset((animatedIndex * slotW).roundToInt(), 0) }
+                        .fillMaxWidth(1f / tabs.size)
+                        .fillMaxHeight()
+                        .graphicsLayer {
+                            scaleX = capsuleScale
+                            scaleY = capsuleScale
+                        }
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(
+                            if (isLiquid) {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0x42FFFFFF),
+                                        Color(0x1EFFFFFF),
+                                        Color(0x28FFFFFF)
+                                    )
+                                )
+                            } else {
+                                Brush.verticalGradient(
+                                    listOf(
+                                        Color(0xFF28282B).copy(alpha = 0.92f),
+                                        Color(0xFF222225).copy(alpha = 0.92f)
+                                    )
+                                )
+                            }
+                        )
+                        .border(
+                            width = if (isLiquid) 1.dp else 0.75.dp,
+                            brush = Brush.verticalGradient(
+                                if (isLiquid) {
+                                    listOf(
+                                        Color(0x70FFFFFF),
+                                        Color(0x1CFFFFFF),
+                                        Color(0x38FFFFFF)
+                                    )
+                                } else {
+                                    listOf(
+                                        Color(0x2EFFFFFF),
+                                        Color(0x12FFFFFF)
+                                    )
+                                }
+                            ),
+                            shape = RoundedCornerShape(999.dp)
+                        )
+                )
+
+                Row(
+                    modifier = Modifier.fillMaxSize(),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    val activeVisualIndex = animatedIndex.roundToInt().coerceIn(0, tabs.lastIndex)
+                    tabs.forEachIndexed { index, tab ->
+                        val active = index == activeVisualIndex
+                        val tint by animateColorAsState(
+                            targetValue = if (active) IosColors.SystemBlue else IosColors.TextSecondary,
+                            label = "dockTint"
+                        )
+                        Column(
+                            modifier = Modifier
+                                .weight(1f)
+                                .fillMaxHeight(),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.Center
+                        ) {
+                            Icon(
+                                imageVector = tab.icon,
+                                contentDescription = tab.title,
+                                tint = tint,
+                                modifier = Modifier.size(if (config.dockShowLabels) 22.dp else 25.dp)
                             )
+                            if (config.dockShowLabels) {
+                                Spacer(Modifier.height(2.dp))
+                                Text(
+                                    text = tab.title,
+                                    color = tint,
+                                    fontSize = config.dockFontSizeSp.sp,
+                                    fontWeight = if (active) FontWeight.SemiBold else FontWeight.Medium,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                     }
                 }

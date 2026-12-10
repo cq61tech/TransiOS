@@ -10,28 +10,34 @@ import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.asPaddingValues
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.statusBars
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material.icons.rounded.SignalCellularAlt
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawWithContent
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.layer.drawLayer
+import androidx.compose.ui.graphics.rememberGraphicsLayer
 import androidx.compose.ui.input.nestedscroll.NestedScrollConnection
 import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
@@ -75,6 +81,13 @@ private fun TransiOSRoot(app: TransiOSApp) {
     var selectedTab by remember { mutableIntStateOf(0) }
     var dockVisible by remember { mutableStateOf(true) }
     var backProgress by remember { mutableFloatStateOf(0f) }
+    var backdropTick by remember { mutableLongStateOf(0L) }
+
+    val contentLayer = rememberGraphicsLayer()
+
+    LaunchedEffect(selectedTab, config, serviceState, watchdogTripped, backProgress) {
+        backdropTick++
+    }
 
     PredictiveBackHandler(enabled = selectedTab != 0) { progress: Flow<BackEventCompat> ->
         try {
@@ -92,6 +105,9 @@ private fun TransiOSRoot(app: TransiOSApp) {
     val nestedScrollConnection = remember(config.dockHideOnScroll) {
         object : NestedScrollConnection {
             override fun onPreScroll(available: Offset, source: NestedScrollSource): Offset {
+                if (available.y != 0f) {
+                    backdropTick++
+                }
                 if (!config.dockHideOnScroll) {
                     dockVisible = true
                     return Offset.Zero
@@ -100,6 +116,17 @@ private fun TransiOSRoot(app: TransiOSApp) {
                     dockVisible = false
                 } else if (available.y > 12f) {
                     dockVisible = true
+                }
+                return Offset.Zero
+            }
+
+            override fun onPostScroll(
+                consumed: Offset,
+                available: Offset,
+                source: NestedScrollSource
+            ): Offset {
+                if (consumed.y != 0f) {
+                    backdropTick++
                 }
                 return Offset.Zero
             }
@@ -118,69 +145,79 @@ private fun TransiOSRoot(app: TransiOSApp) {
         }
     }
 
-    val contentBottomPadding = (config.dockHeightDp + config.dockBottomMarginDp + 28).dp
+    val statusBarTop = WindowInsets.statusBars.asPaddingValues().calculateTopPadding()
+    val contentTopPadding = statusBarTop + 68.dp
+    val contentBottomPadding = (config.dockHeightDp + config.dockBottomMarginDp + 34).dp
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(
-                Brush.verticalGradient(
-                    listOf(IosColors.CanvasBgTop, IosColors.CanvasBgBottom)
-                )
-            )
+            .background(IosColors.AmoledBg)
             .nestedScroll(nestedScrollConnection)
     ) {
-        Column(modifier = Modifier.fillMaxSize()) {
-            FrozenTopBar(
-                title = stringResource(R.string.app_name),
-                versionLabel = "v${BuildConfig.VERSION_NAME}",
-                actionIcon = Icons.Rounded.Refresh,
-                actionContentDesc = stringResource(R.string.restart_systemui),
-                onActionClick = restartUi
-            )
-
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .graphicsLayer {
-                        val scale = 1f - (backProgress * 0.045f)
-                        scaleX = scale
-                        scaleY = scale
-                        translationX = backProgress * 44f
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawWithContent {
+                    contentLayer.record {
+                        this@drawWithContent.drawContent()
                     }
-            ) {
-                when (selectedTab) {
-                    0 -> HomeScreen(
-                        config = config,
-                        serviceState = serviceState,
-                        watchdogTripped = watchdogTripped,
-                        bottomPadding = contentBottomPadding,
-                        onUpdateConfig = { app.updateConfig(it) },
-                        onReenableWatchdog = {
-                            app.clearWatchdogAndReenable()
-                            restartUi()
-                        },
-                        onRestartSystemUI = restartUi
-                    )
-                    1 -> StatusBarScreen(
-                        config = config,
-                        bottomPadding = contentBottomPadding,
-                        onUpdateConfig = { app.updateConfig(it) }
-                    )
-                    else -> SettingsScreen(
-                        config = config,
-                        bottomPadding = contentBottomPadding,
-                        onUpdateConfig = { app.updateConfig(it) }
-                    )
+                    drawLayer(contentLayer)
                 }
+                .graphicsLayer {
+                    val scale = 1f - (backProgress * 0.045f)
+                    scaleX = scale
+                    scaleY = scale
+                    translationX = backProgress * 44f
+                }
+        ) {
+            when (selectedTab) {
+                0 -> HomeScreen(
+                    config = config,
+                    serviceState = serviceState,
+                    watchdogTripped = watchdogTripped,
+                    topPadding = contentTopPadding,
+                    bottomPadding = contentBottomPadding,
+                    onUpdateConfig = { app.updateConfig(it) },
+                    onReenableWatchdog = {
+                        app.clearWatchdogAndReenable()
+                        restartUi()
+                    },
+                    onRestartSystemUI = restartUi
+                )
+                1 -> StatusBarScreen(
+                    config = config,
+                    topPadding = contentTopPadding,
+                    bottomPadding = contentBottomPadding,
+                    onUpdateConfig = { app.updateConfig(it) }
+                )
+                else -> SettingsScreen(
+                    config = config,
+                    topPadding = contentTopPadding,
+                    bottomPadding = contentBottomPadding,
+                    onUpdateConfig = { app.updateConfig(it) }
+                )
             }
         }
+
+        FrozenTopBar(
+            title = stringResource(R.string.app_name),
+            versionLabel = "v${BuildConfig.VERSION_NAME}",
+            actionIcon = Icons.Rounded.Refresh,
+            actionContentDesc = stringResource(R.string.restart_systemui),
+            backdropLayer = contentLayer,
+            backdropTick = backdropTick,
+            onActionClick = restartUi,
+            modifier = Modifier.align(Alignment.TopCenter)
+        )
 
         TransiOSDock(
             tabs = tabs,
             selectedIndex = selectedTab,
             config = config,
             visible = dockVisible || !config.dockHideOnScroll,
+            backdropLayer = contentLayer,
+            backdropTick = backdropTick,
             onSelect = { idx ->
                 selectedTab = idx
                 dockVisible = true

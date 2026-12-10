@@ -30,6 +30,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
@@ -49,6 +50,7 @@ fun HomeScreen(
     config: TransiOSConfig,
     serviceState: ModuleServiceState,
     watchdogTripped: Boolean,
+    topPadding: Dp,
     bottomPadding: Dp,
     onUpdateConfig: ((TransiOSConfig) -> TransiOSConfig) -> Unit,
     onReenableWatchdog: () -> Unit,
@@ -56,7 +58,7 @@ fun HomeScreen(
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomPadding),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -69,8 +71,8 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0x38FF453A))
-                        .border(1.dp, Color(0x99FF453A), RoundedCornerShape(22.dp))
+                        .background(Color(0xFF1D1010))
+                        .border(0.9.dp, Color(0x66FF453A), RoundedCornerShape(22.dp))
                         .padding(16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -78,20 +80,20 @@ fun HomeScreen(
                             imageVector = Icons.Rounded.Shield,
                             contentDescription = null,
                             tint = IosColors.SystemRed,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(21.dp)
                         )
                         Spacer(Modifier.width(10.dp))
                         Text(
                             text = stringResource(R.string.watchdog_title),
                             color = Color.White,
                             fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold
+                            fontWeight = FontWeight.SemiBold
                         )
                     }
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.watchdog_desc),
-                        color = Color(0xFFFFD4D1),
+                        color = Color(0xFFD1A9A7),
                         fontSize = 13.sp,
                         lineHeight = 18.sp
                     )
@@ -122,10 +124,18 @@ fun HomeScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .clip(RoundedCornerShape(22.dp))
-                    .background(if (active) Color(0x2830D158) else Color(0x26FF9F0A))
+                    .background(
+                        Brush.verticalGradient(
+                            if (active) {
+                                listOf(Color(0xFF0A331C), Color(0xFF072112))
+                            } else {
+                                listOf(Color(0xFF1C1C1E), Color(0xFF141416))
+                            }
+                        )
+                    )
                     .border(
-                        1.dp,
-                        if (active) Color(0x6630D158) else Color(0x66FF9F0A),
+                        0.9.dp,
+                        if (active) Color(0x5530D158) else Color(0x26FFFFFF),
                         RoundedCornerShape(22.dp)
                     )
                     .padding(16.dp),
@@ -133,16 +143,16 @@ fun HomeScreen(
             ) {
                 Box(
                     modifier = Modifier
-                        .size(40.dp)
+                        .size(38.dp)
                         .clip(CircleShape)
-                        .background(if (active) Color(0x3330D158) else Color(0x33FF9F0A)),
+                        .background(if (active) Color(0x2630D158) else Color(0x22FF9F0A)),
                     contentAlignment = Alignment.Center
                 ) {
                     Icon(
                         imageVector = if (active) Icons.Rounded.CheckCircle else Icons.Rounded.ErrorOutline,
                         contentDescription = null,
                         tint = if (active) IosColors.SystemGreen else IosColors.SystemOrange,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
                 Spacer(Modifier.width(12.dp))
@@ -173,8 +183,8 @@ fun HomeScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(22.dp))
-                        .background(Color(0x24FF9F0A))
-                        .border(1.dp, Color(0x55FF9F0A), RoundedCornerShape(22.dp))
+                        .background(Color(0xFF19150E))
+                        .border(0.9.dp, Color(0x44FF9F0A), RoundedCornerShape(22.dp))
                         .padding(16.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -182,7 +192,7 @@ fun HomeScreen(
                             imageVector = Icons.Rounded.WarningAmber,
                             contentDescription = null,
                             tint = IosColors.SystemOrange,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                         Spacer(Modifier.width(8.dp))
                         Text(
@@ -195,14 +205,14 @@ fun HomeScreen(
                     Spacer(Modifier.height(6.dp))
                     Text(
                         text = stringResource(R.string.rom_warn_desc),
-                        color = Color(0xFFDCE6F7),
+                        color = Color(0xFFB8B8BE),
                         fontSize = 12.5.sp,
                         lineHeight = 18.sp
                     )
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = stringResource(R.string.dismiss),
-                        color = Color(0xFF7EC2FF),
+                        color = IosColors.SystemBlue,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         modifier = Modifier
@@ -247,8 +257,8 @@ fun HomeScreen(
                     Icon(
                         imageVector = Icons.Rounded.Refresh,
                         contentDescription = null,
-                        tint = Color(0xFF7EC2FF),
-                        modifier = Modifier.size(22.dp)
+                        tint = IosColors.SystemBlue,
+                        modifier = Modifier.size(21.dp)
                     )
                 }
             }
@@ -259,12 +269,13 @@ fun HomeScreen(
 @Composable
 fun StatusBarScreen(
     config: TransiOSConfig,
+    topPadding: Dp,
     bottomPadding: Dp,
     onUpdateConfig: ((TransiOSConfig) -> TransiOSConfig) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomPadding),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -322,7 +333,7 @@ fun StatusBarScreen(
                 Text(
                     text = stringResource(R.string.sb_clock_pos),
                     color = IosColors.TextPrimary,
-                    fontSize = 14.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )
@@ -397,12 +408,13 @@ fun StatusBarScreen(
 @Composable
 fun SettingsScreen(
     config: TransiOSConfig,
+    topPadding: Dp,
     bottomPadding: Dp,
     onUpdateConfig: ((TransiOSConfig) -> TransiOSConfig) -> Unit
 ) {
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
-        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = 14.dp, bottom = bottomPadding),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
@@ -410,7 +422,7 @@ fun SettingsScreen(
                 Text(
                     text = stringResource(R.string.dock_style),
                     color = IosColors.TextPrimary,
-                    fontSize = 14.sp,
+                    fontSize = 14.5.sp,
                     fontWeight = FontWeight.Medium,
                     modifier = Modifier.padding(bottom = 8.dp)
                 )

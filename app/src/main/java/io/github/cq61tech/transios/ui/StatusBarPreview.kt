@@ -6,7 +6,6 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -49,13 +48,13 @@ fun StatusBarLivePreview(
     Box(
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(26.dp))
+            .clip(RoundedCornerShape(24.dp))
             .background(
-                Brush.linearGradient(
-                    listOf(Color(0xFF142A4C), Color(0xFF1B4D89), Color(0xFF0F213B))
+                Brush.verticalGradient(
+                    listOf(Color(0xFF1A1A1E), Color(0xFF0E0E10))
                 )
             )
-            .border(1.5.dp, Color(0x55FFFFFF), RoundedCornerShape(26.dp))
+            .border(0.9.dp, Color(0x28FFFFFF), RoundedCornerShape(24.dp))
             .padding(top = 12.dp, bottom = 18.dp)
     ) {
         val cutoutStartExtra = if (config.cutoutPosition == CutoutPosition.LEFT) config.cutoutMarginDp.dp else 0.dp
@@ -78,6 +77,7 @@ fun StatusBarLivePreview(
                         .height(22.dp)
                         .clip(RoundedCornerShape(999.dp))
                         .background(Color.Black)
+                        .border(0.5.dp, Color(0x22FFFFFF), RoundedCornerShape(999.dp))
                 )
             } else if (config.cutoutPosition == CutoutPosition.LEFT) {
                 Box(
