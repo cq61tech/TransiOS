@@ -39,6 +39,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import io.github.cq61tech.transios.ModuleServiceState
 import io.github.cq61tech.transios.R
+import io.github.cq61tech.transios.data.BatteryPercentMode
 import io.github.cq61tech.transios.data.ClockPosition
 import io.github.cq61tech.transios.data.CutoutPosition
 import io.github.cq61tech.transios.data.DockStyle
@@ -312,6 +313,23 @@ fun StatusBarScreen(
                     ),
                     selected = config.statusBarEra,
                     onSelect = { era -> onUpdateConfig { it.copy(statusBarEra = era) } }
+                )
+                GlassDivider()
+                Text(
+                    text = stringResource(R.string.sb_battery_percent_title),
+                    color = IosColors.TextPrimary,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Medium,
+                    modifier = Modifier.padding(bottom = 8.dp)
+                )
+                IosSegmentedRow(
+                    items = listOf(
+                        BatteryPercentMode.HIDDEN to stringResource(R.string.sb_battery_percent_hidden),
+                        BatteryPercentMode.INSIDE to stringResource(R.string.sb_battery_percent_inside),
+                        BatteryPercentMode.BESIDE to stringResource(R.string.sb_battery_percent_beside)
+                    ),
+                    selected = config.batteryPercentMode,
+                    onSelect = { mode -> onUpdateConfig { it.copy(batteryPercentMode = mode) } }
                 )
             }
         }

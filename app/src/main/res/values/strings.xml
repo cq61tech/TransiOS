@@ -33,6 +33,11 @@
     <string name="sb_era_ios27">iOS 27</string>
     <string name="sb_era_ipados">iPadOS</string>
 
+    <string name="sb_battery_percent_title">Battery Percentage</string>
+    <string name="sb_battery_percent_hidden">Hidden</string>
+    <string name="sb_battery_percent_inside">Inside</string>
+    <string name="sb_battery_percent_beside">Beside</string>
+
     <string name="sb_cutout_title">Front Camera / Cutout Position</string>
     <string name="sb_cutout_auto">Auto</string>
     <string name="sb_cutout_none">None</string>

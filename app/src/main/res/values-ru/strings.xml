@@ -33,6 +33,11 @@
     <string name="sb_era_ios27">iOS 27</string>
     <string name="sb_era_ipados">iPadOS</string>
 
+    <string name="sb_battery_percent_title">Процент заряда</string>
+    <string name="sb_battery_percent_hidden">Скрыт</string>
+    <string name="sb_battery_percent_inside">Внутри</string>
+    <string name="sb_battery_percent_beside">Рядом</string>
+
     <string name="sb_cutout_title">Положение камеры / выреза</string>
     <string name="sb_cutout_auto">Авто</string>
     <string name="sb_cutout_none">Нет</string>

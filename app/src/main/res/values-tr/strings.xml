@@ -33,6 +33,11 @@
     <string name="sb_era_ios27">iOS 27</string>
     <string name="sb_era_ipados">iPadOS</string>
 
+    <string name="sb_battery_percent_title">Pil Yüzdesi</string>
+    <string name="sb_battery_percent_hidden">Gizli</string>
+    <string name="sb_battery_percent_inside">İçinde</string>
+    <string name="sb_battery_percent_beside">Kenarda</string>
+
     <string name="sb_cutout_title">Ön Kamera / Çentik Konumu</string>
     <string name="sb_cutout_auto">Otomatik</string>
     <string name="sb_cutout_none">Yok</string>

@@ -36,6 +36,16 @@ enum class ClockPosition(val id: String) {
     }
 }
 
+enum class BatteryPercentMode(val id: String) {
+    HIDDEN("hidden"),
+    INSIDE("inside"),
+    BESIDE("beside");
+
+    companion object {
+        fun fromId(id: String?): BatteryPercentMode = entries.firstOrNull { it.id == id } ?: INSIDE
+    }
+}
+
 enum class DockStyle(val id: String) {
     BLUR("blur"),
     LIQUID_GLASS("liquid_glass");
@@ -52,6 +62,7 @@ data class TransiOSConfig(
 
     val statusBarEnabled: Boolean = true,
     val statusBarEra: StatusBarEra = StatusBarEra.IOS_26,
+    val batteryPercentMode: BatteryPercentMode = BatteryPercentMode.INSIDE,
     val cutoutPosition: CutoutPosition = CutoutPosition.AUTO,
     val clockPosition: ClockPosition = ClockPosition.LEFT,
     val clockSizeSp: Float = 15f,
@@ -85,6 +96,7 @@ object TransiOSPrefs {
 
     const val KEY_SB_ENABLED = "sb_enabled"
     const val KEY_SB_ERA = "sb_era"
+    const val KEY_SB_BATTERY_PERCENT = "sb_battery_percent"
     const val KEY_SB_CUTOUT_POS = "sb_cutout_pos"
     const val KEY_SB_CLOCK_POS = "sb_clock_pos"
     const val KEY_SB_CLOCK_SIZE = "sb_clock_size"
@@ -111,6 +123,9 @@ object TransiOSPrefs {
         watchdogResetToken = prefs.getLong(KEY_WATCHDOG_RESET_TOKEN, 0L),
         statusBarEnabled = prefs.getBoolean(KEY_SB_ENABLED, true),
         statusBarEra = StatusBarEra.fromId(prefs.getString(KEY_SB_ERA, StatusBarEra.IOS_26.id)),
+        batteryPercentMode = BatteryPercentMode.fromId(
+            prefs.getString(KEY_SB_BATTERY_PERCENT, BatteryPercentMode.INSIDE.id)
+        ),
         cutoutPosition = CutoutPosition.fromId(prefs.getString(KEY_SB_CUTOUT_POS, CutoutPosition.AUTO.id)),
         clockPosition = ClockPosition.fromId(prefs.getString(KEY_SB_CLOCK_POS, ClockPosition.LEFT.id)),
         clockSizeSp = prefs.getFloat(KEY_SB_CLOCK_SIZE, 15f),
@@ -138,6 +153,7 @@ object TransiOSPrefs {
             .putLong(KEY_WATCHDOG_RESET_TOKEN, c.watchdogResetToken)
             .putBoolean(KEY_SB_ENABLED, c.statusBarEnabled)
             .putString(KEY_SB_ERA, c.statusBarEra.id)
+            .putString(KEY_SB_BATTERY_PERCENT, c.batteryPercentMode.id)
             .putString(KEY_SB_CUTOUT_POS, c.cutoutPosition.id)
             .putString(KEY_SB_CLOCK_POS, c.clockPosition.id)
             .putFloat(KEY_SB_CLOCK_SIZE, c.clockSizeSp)
