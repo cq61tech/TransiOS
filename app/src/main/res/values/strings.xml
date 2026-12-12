@@ -3,6 +3,7 @@
     <string name="banner_quote">Some things become beautiful not by breaking, but by taking a new shape.</string>
 
     <string name="tab_home">Home</string>
+    <string name="tab_customize">Customize</string>
     <string name="tab_statusbar">Status Bar</string>
     <string name="tab_settings">Settings</string>
 
@@ -10,6 +11,10 @@
     <string name="status_inactive">Module Not Active in LSPosed</string>
     <string name="status_active_sub">API %1$d connected, SystemUI ready</string>
     <string name="status_inactive_sub">Enable TransiOS and tick SystemUI in LSPosed</string>
+
+    <string name="root_warn_title">Please Grant Root Access</string>
+    <string name="root_warn_desc">Root permission is required to restart SystemUI with one tap. In KernelSU, APatch or Magisk, grant superuser access to TransiOS.</string>
+    <string name="root_warn_retry">Check Root Again</string>
 
     <string name="watchdog_title">SystemUI Protection Triggered</string>
     <string name="watchdog_desc">SystemUI restarted 5 times consecutively. TransiOS paused all hooks to keep your device safe.</string>
@@ -23,6 +28,22 @@
     <string name="master_switch_sub">Master toggle for all system hooks</string>
     <string name="restart_systemui">Restart SystemUI</string>
     <string name="restart_systemui_sub">Apply layout hooks without rebooting (requires root)</string>
+
+    <string name="customize_active_section">System Modules</string>
+    <string name="customize_upcoming_section">Upcoming iOS Experience</string>
+    <string name="customize_soon_badge">Soon</string>
+    <string name="customize_sb_sub">Clock, era icons, battery percentage and notch spacing</string>
+    <string name="customize_lockscreen_title">Lock Screen</string>
+    <string name="customize_lockscreen_sub">iOS depth clock, widgets and notification stack</string>
+    <string name="customize_cc_title">Control Center</string>
+    <string name="customize_cc_sub">Frosted glass toggles, brightness and volume sliders</string>
+    <string name="customize_island_title">Dynamic Island &amp; Banners</string>
+    <string name="customize_island_sub">Live capsules and iOS heads-up notifications</string>
+    <string name="customize_launcher_title">Home &amp; System Blur</string>
+    <string name="customize_launcher_sub">iOS blur folders, recents switcher and spring physics</string>
+
+    <string name="lang_section">Language</string>
+    <string name="lang_system">System</string>
 
     <string name="sb_enable">iOS Status Bar</string>
     <string name="sb_enable_sub">Customize status bar clock, layout and icons</string>

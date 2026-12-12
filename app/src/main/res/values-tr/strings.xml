@@ -3,6 +3,7 @@
     <string name="banner_quote">Bazı şeyler kırılmadan değil, yeniden şekillenerek güzelleşir.</string>
 
     <string name="tab_home">Ana Sayfa</string>
+    <string name="tab_customize">Özelleştir</string>
     <string name="tab_statusbar">Durum Çubuğu</string>
     <string name="tab_settings">Ayarlar</string>
 
@@ -10,6 +11,10 @@
     <string name="status_inactive">Modül LSPosed İçinde Aktif Değil</string>
     <string name="status_active_sub">API %1$d bağlı, SystemUI hazır</string>
     <string name="status_inactive_sub">LSPosed içinden TransiOS\'u açıp SystemUI seçin</string>
+
+    <string name="root_warn_title">Lütfen Root Erişimi Verin</string>
+    <string name="root_warn_desc">SystemUI\'ı tek dokunuşla yeniden başlatmak için root izni gerekir. KernelSU, APatch veya Magisk üzerinden TransiOS\'a root erişimi verin.</string>
+    <string name="root_warn_retry">Root İznini Tekrar Kontrol Et</string>
 
     <string name="watchdog_title">SystemUI Koruması Devreye Girdi</string>
     <string name="watchdog_desc">SystemUI art arda 5 kez çöktü. Cihazı korumak için TransiOS tüm hook\'ları geçici olarak durdurdu.</string>
@@ -23,6 +28,22 @@
     <string name="master_switch_sub">Tüm sistem yamaları için ana anahtar</string>
     <string name="restart_systemui">SystemUI Yeniden Başlat</string>
     <string name="restart_systemui_sub">Telefonu yeniden başlatmadan uygula (root gerekir)</string>
+
+    <string name="customize_active_section">Sistem Modülleri</string>
+    <string name="customize_upcoming_section">Yakında Gelecek iOS Deneyimi</string>
+    <string name="customize_soon_badge">Yakında</string>
+    <string name="customize_sb_sub">Saat, dönem ikonları, pil yüzdesi ve çentik düzeni</string>
+    <string name="customize_lockscreen_title">Kilit Ekranı</string>
+    <string name="customize_lockscreen_sub">iOS derinlik efektli saat, araç takımları ve bildirimler</string>
+    <string name="customize_cc_title">Denetim Merkezi</string>
+    <string name="customize_cc_sub">Buzlu cam butonlar, parlaklık ve ses sürgüleri</string>
+    <string name="customize_island_title">Dinamik Ada ve Bildirimler</string>
+    <string name="customize_island_sub">Canlı kapsüller ve iOS üst bildirim başlıkları</string>
+    <string name="customize_launcher_title">Ana Ekran ve Sistem Blur</string>
+    <string name="customize_launcher_sub">iOS bulanık klasörler, son uygulamalar ve yay fiziği</string>
+
+    <string name="lang_section">Uygulama Dili</string>
+    <string name="lang_system">Sistem</string>
 
     <string name="sb_enable">iOS Durum Çubuğu</string>
     <string name="sb_enable_sub">Saat, düzen, çentik boşluğu ve ikon stillerini ayarla</string>

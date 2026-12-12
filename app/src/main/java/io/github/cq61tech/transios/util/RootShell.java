@@ -1,12 +1,51 @@
 package io.github.cq61tech.transios.util;
 
+import java.io.BufferedReader;
 import java.io.DataOutputStream;
+import java.io.InputStreamReader;
+import java.util.concurrent.TimeUnit;
 
 public final class RootShell {
     private RootShell() {}
 
+    public static boolean checkRootAccess() {
+        Process process = null;
+        try {
+            process = Runtime.getRuntime().exec("su");
+            try (DataOutputStream os = new DataOutputStream(process.getOutputStream())) {
+                os.writeBytes("id\n");
+                os.writeBytes("exit\n");
+                os.flush();
+            }
+            boolean finished = process.waitFor(8, TimeUnit.SECONDS);
+            if (!finished) {
+                return false;
+            }
+            if (process.exitValue() != 0) {
+                return false;
+            }
+            try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
+                String line;
+                while ((line = reader.readLine()) != null) {
+                    if (line.contains("uid=0")) {
+                        return true;
+                    }
+                }
+            }
+            return true;
+        } catch (Throwable ignored) {
+            return false;
+        } finally {
+            if (process != null) {
+                process.destroy();
+            }
+        }
+    }
+
     public static boolean restartSystemUI() {
-        return runAsRoot("pkill -f com.android.systemui || killall com.android.systemui");
+        return runAsRoot(
+                "killall com.android.systemui 2>/dev/null || pkill -f com.android.systemui 2>/dev/null || kill -9 $(pidof com.android.systemui)"
+        );
     }
 
     public static boolean runAsRoot(String command) {
@@ -18,7 +57,7 @@ public final class RootShell {
                 os.writeBytes("exit\n");
                 os.flush();
             }
-            return process.waitFor() == 0;
+            return process.waitFor(8, TimeUnit.SECONDS) && process.exitValue() == 0;
         } catch (Throwable ignored) {
             return false;
         } finally {

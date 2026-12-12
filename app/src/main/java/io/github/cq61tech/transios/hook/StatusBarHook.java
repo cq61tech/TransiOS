@@ -1,23 +1,35 @@
 package io.github.cq61tech.transios.hook;
 
 import android.annotation.SuppressLint;
+import android.app.NotificationManager;
 import android.content.BroadcastReceiver;
 import android.content.Context;
 import android.content.Intent;
 import android.content.IntentFilter;
 import android.content.SharedPreferences;
-import android.content.res.ColorStateList;
 import android.content.res.Resources;
-import android.graphics.Canvas;
+import android.database.ContentObserver;
 import android.graphics.Color;
-import android.graphics.Paint;
+import android.graphics.Rect;
 import android.graphics.Typeface;
-import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
+import android.net.NetworkRequest;
+import android.net.wifi.WifiInfo;
+import android.net.wifi.WifiManager;
 import android.os.BatteryManager;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
+import android.provider.Settings;
+import android.telephony.ServiceState;
+import android.telephony.SignalStrength;
+import android.telephony.SubscriptionManager;
+import android.telephony.TelephonyCallback;
+import android.telephony.TelephonyDisplayInfo;
+import android.telephony.TelephonyManager;
 import android.text.format.DateFormat;
 import android.util.Log;
 import android.util.TypedValue;
@@ -25,22 +37,22 @@ import android.view.DisplayCutout;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
+import android.view.ViewTreeObserver;
 import android.view.WindowInsets;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 
-import java.lang.ref.WeakReference;
-import java.lang.reflect.Constructor;
+import androidx.annotation.NonNull;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.Date;
-import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
@@ -50,7 +62,7 @@ import java.util.concurrent.ConcurrentHashMap;
 import io.github.cq61tech.transios.data.TransiOSPrefs;
 import io.github.libxposed.api.XposedModule;
 
-@SuppressLint("DiscouragedApi")
+@SuppressLint({"DiscouragedApi", "MissingPermission"})
 public final class StatusBarHook {
     private static final String TAG = "TransiOS-StatusBar";
     private static final String SYSTEMUI_PKG = "com.android.systemui";
@@ -60,80 +72,122 @@ public final class StatusBarHook {
     private static final String PHONE_SB_CONTROLLER_CLASS = "com.android.systemui.statusbar.phone.PhoneStatusBarViewController";
     private static final String KEYGUARD_SB_VIEW_CLASS = "com.android.systemui.statusbar.phone.KeyguardStatusBarView";
     private static final String KEYGUARD_SB_CONTROLLER_CLASS = "com.android.systemui.statusbar.phone.KeyguardStatusBarViewController";
-    private static final String SIGNAL_DRAWABLE_CLASS = "com.android.settingslib.graph.SignalDrawable";
-    private static final String COMPOSE_MOBILE_ICON_KT = "com.android.systemui.statusbar.pipeline.mobile.ui.compose.MobileIconKt";
-    private static final String WIFI_ICON_COMPANION_CLASS = "com.android.systemui.statusbar.pipeline.wifi.ui.model.WifiIcon$Companion";
-    private static final String COMPOSE_WIFI_VM_CLASS = "com.android.systemui.statusbar.systemstatusicons.wifi.ui.viewmodel.WifiIconViewModel";
+    private static final String STATUS_ICON_CONTAINER_CLASS = "com.android.systemui.statusbar.phone.StatusIconContainer";
+    private static final String BATTERY_METER_VIEW_CLASS = "com.android.systemui.battery.BatteryMeterView";
+    private static final String CARRIER_TEXT_CLASS = "com.android.keyguard.CarrierText";
     private static final String BATTERY_CONTROLLER_CLASS = "com.android.systemui.statusbar.policy.BatteryControllerImpl";
     private static final String MODERN_SB_VIEW_CLASS = "com.android.systemui.statusbar.pipeline.shared.ui.view.ModernStatusBarView";
-    private static final String DARK_ICON_DISPATCHER_CLASS = "com.android.systemui.plugins.DarkIconDispatcher";
-    private static final String ORDERED_SLOTS_REPO_CLASS = "com.android.systemui.statusbar.systemstatusicons.data.repository.OrderedIconSlotNamesRepository";
-    private static final String ICON_MANAGER_CLASS = "com.android.systemui.statusbar.phone.ui.IconManager";
-    private static final String TINTED_ICON_MANAGER_CLASS = "com.android.systemui.statusbar.phone.ui.TintedIconManager";
 
-    private static final String TAG_HOME_BATTERY = "transios_sb_battery_holder";
-    private static final String TAG_KEYGUARD_BATTERY = "transios_kg_battery_holder";
+    private static final String TAG_HOME_CLUSTER = "transios_sb_cluster_home";
+    private static final String TAG_KEYGUARD_CLUSTER = "transios_sb_cluster_keyguard";
+    private static final String TAG_DND_MOON = "transios_sb_dnd_moon";
+    private static final String TAG_MIRROR_CLOCK = "transios_sb_mirror_clock";
 
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
+
+    private static volatile XposedModule xposedModule;
+    private static volatile SharedPreferences activePrefs;
 
     @SuppressWarnings("FieldCanBeLocal")
     private static SharedPreferences.OnSharedPreferenceChangeListener prefChangeListener;
 
-    private static final Set<TextView> trackedClocks =
+    private static final Set<TextView> trackedHomeClocks =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    private static final Set<View> trackedBarContainers =
+    private static final Set<View> trackedHomeRoots =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    private static final Set<Drawable> trackedSignalDrawables =
+    private static final Set<View> trackedKeyguardRoots =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    private static final Set<IosStatusBarIcons.IosWifiDrawable> trackedWifiDrawables =
+    private static final Set<IosStatusClusterView> trackedClusters =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    private static final Map<ImageView, Integer> trackedWifiImageViews =
-            Collections.synchronizedMap(new WeakHashMap<>());
-    private static final Set<IosBatteryHolder> trackedBatteryHolders =
+    private static final Set<IosDndMoonView> trackedMoonViews =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    private static final Set<View> trackedStatusBarRoots =
+    private static final Set<IosMirrorClockBox> trackedMirrorClocks =
             Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
-    private static final Map<View, View.OnLayoutChangeListener> composeMarginListeners =
-            Collections.synchronizedMap(new WeakHashMap<>());
 
-    private static final ConcurrentHashMap<Integer, Integer> wifiResLevelMap = new ConcurrentHashMap<>();
-    private static final ThreadLocal<Integer> composeMaxSignalBars = new ThreadLocal<>();
-    private static final ThreadLocal<Integer> composeStatusIconsDepth = ThreadLocal.withInitial(() -> 0);
+    private static final Map<View, Integer> savedStockVisibilities =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Map<View, int[]> savedBarPaddings =
+            Collections.synchronizedMap(new WeakHashMap<>());
+    private static final Set<ViewGroup> guardedHosts =
+            Collections.synchronizedSet(Collections.newSetFromMap(new WeakHashMap<>()));
 
-    private static volatile WeakReference<Object> orderedSlotsRepoRef = new WeakReference<>(null);
-    private static volatile boolean batteryReceiverRegistered = false;
+    private static final Set<Network> activeWifiNetworks =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
+
+    private static volatile boolean monitorsRegistered = false;
+    private static volatile boolean loggedHomeAttach = false;
+    private static volatile boolean loggedKeyguardAttach = false;
+    private static volatile boolean layoutGuardRunning = false;
+    private static volatile boolean secondsTickerRunning = false;
+
     private static volatile int batteryLevel = 84;
     private static volatile boolean batteryCharging = false;
     private static volatile boolean batteryPowerSave = false;
+
+    private static volatile boolean airplaneMode = false;
+    private static volatile boolean dndActive = false;
+
+    private static volatile int mobileSignalLevel = 4;
+    private static volatile int mobileMaxLevel = 4;
+    private static volatile boolean mobileInService = true;
+    private static volatile boolean mobileDataConnected = false;
+    private static volatile String mobileDataTypeLabel = "";
+
+    private static volatile boolean wifiConnected = false;
+    private static volatile int wifiSignalLevel = 3;
+
     private static volatile int homeStatusBarTint = Color.WHITE;
     private static volatile int lastClockNaturalTint = Color.WHITE;
+    private static volatile Collection<?> lastDarkAreas = null;
 
-    private static volatile Field signalFgPaintField;
-    private static volatile Method darkDispatcherGetTintMethod;
-    private static volatile Method colorKtToArgbMethod;
-    private static volatile Method androidCanvasGetterMethod;
-    private static volatile Field androidCanvasInternalField;
-    private static volatile Object composeModifierCompanion;
-    private static volatile Method composeSizeZeroMethod;
-    private static volatile Method composeClipMethod;
-    private static volatile Method composeAlphaMethod;
-    private static volatile Method composeModifierThenMethod;
-    private static volatile boolean composeModifierResolved = false;
+    private static volatile TelephonyManager boundTelephonyManager;
+    private static volatile Object boundTelephonyCallback;
+    private static volatile int boundSubId = SubscriptionManager.INVALID_SUBSCRIPTION_ID;
+
+    private static final Runnable SECONDS_TICKER = new Runnable() {
+        @Override
+        public void run() {
+            SharedPreferences prefs = activePrefs;
+            if (prefs == null || !isActive(prefs) || !prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_SECONDS, false)) {
+                secondsTickerRunning = false;
+                return;
+            }
+            updateAllClockTextsOnly(prefs);
+            long delay = 1000L - (System.currentTimeMillis() % 1000L);
+            if (delay < 120L) delay += 1000L;
+            MAIN_HANDLER.postDelayed(this, delay);
+        }
+    };
 
     private StatusBarHook() {}
 
     public static void install(XposedModule module, ClassLoader classLoader, SharedPreferences prefs) {
+        xposedModule = module;
+        activePrefs = prefs;
         registerLivePreferenceSync(prefs);
-        hookIconSlotOrdering(module, classLoader, prefs);
         hookClock(module, classLoader, prefs);
-        hookStatusBarContainer(module, classLoader, prefs);
-        hookMobileSignal(module, classLoader, prefs);
-        hookWifiIcon(module, classLoader, prefs);
-        hookBattery(module, classLoader, prefs);
+        hookStatusBarContainers(module, classLoader, prefs);
+        hookBatteryAndTintSignals(module, classLoader, prefs);
+        ensureSecondsTicker(prefs);
+    }
+
+    private static void logInfo(String msg) {
+        XposedModule m = xposedModule;
+        if (m != null) {
+            m.log(Log.INFO, TAG, msg);
+        }
+    }
+
+    private static void logWarn(String msg) {
+        XposedModule m = xposedModule;
+        if (m != null) {
+            m.log(Log.WARN, TAG, msg);
+        }
     }
 
     private static boolean isActive(SharedPreferences prefs) {
-        return prefs.getBoolean(TransiOSPrefs.KEY_MASTER_ENABLED, true)
+        return prefs != null
+                && prefs.getBoolean(TransiOSPrefs.KEY_MASTER_ENABLED, true)
                 && prefs.getBoolean(TransiOSPrefs.KEY_SB_ENABLED, true);
     }
 
@@ -146,861 +200,290 @@ public final class StatusBarHook {
     }
 
     private static void registerLivePreferenceSync(SharedPreferences prefs) {
-        prefChangeListener = (sharedPreferences, key) ->
-                MAIN_HANDLER.post(() -> refreshAllViews(sharedPreferences));
+        prefChangeListener = (sharedPreferences, key) -> MAIN_HANDLER.post(() -> {
+            activePrefs = sharedPreferences;
+            ensureSecondsTicker(sharedPreferences);
+            refreshAllViews(sharedPreferences);
+        });
         try {
             prefs.registerOnSharedPreferenceChangeListener(prefChangeListener);
         } catch (Throwable ignored) {}
     }
 
+    private static void ensureSecondsTicker(SharedPreferences prefs) {
+        boolean needTicker = isActive(prefs) && prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_SECONDS, false);
+        if (needTicker && !secondsTickerRunning) {
+            secondsTickerRunning = true;
+            MAIN_HANDLER.removeCallbacks(SECONDS_TICKER);
+            long delay = 1000L - (System.currentTimeMillis() % 1000L);
+            MAIN_HANDLER.postDelayed(SECONDS_TICKER, delay);
+        } else if (!needTicker && secondsTickerRunning) {
+            secondsTickerRunning = false;
+            MAIN_HANDLER.removeCallbacks(SECONDS_TICKER);
+        }
+    }
+
     private static void refreshAllViews(SharedPreferences prefs) {
-        boolean active = isActive(prefs);
-        String era = currentEra(prefs);
-
-        synchronized (trackedClocks) {
-            for (TextView tv : trackedClocks) {
-                if (tv != null && active) {
-                    applyClockStyle(tv, prefs);
-                }
-            }
-        }
-        synchronized (trackedBarContainers) {
-            for (View bar : trackedBarContainers) {
-                if (bar != null && active) {
-                    applyBarInsets(bar, prefs);
-                }
-            }
-        }
-        synchronized (trackedSignalDrawables) {
-            for (Drawable d : trackedSignalDrawables) {
-                if (d != null) d.invalidateSelf();
-            }
-        }
-        synchronized (trackedWifiDrawables) {
-            for (IosStatusBarIcons.IosWifiDrawable wd : trackedWifiDrawables) {
-                if (wd != null) {
-                    wd.updateState(era, wd.getWifiLevel());
-                }
-            }
-        }
-        synchronized (trackedWifiImageViews) {
-            for (Map.Entry<ImageView, Integer> entry : trackedWifiImageViews.entrySet()) {
-                ImageView iv = entry.getKey();
-                Integer resId = entry.getValue();
-                if (iv == null || resId == null || resId == 0) continue;
-                if (active) {
-                    applyWifiDrawableToImageView(iv, resId, era);
-                } else {
-                    iv.setImageResource(resId);
-                }
-            }
-        }
-        synchronized (trackedStatusBarRoots) {
-            for (View root : trackedStatusBarRoots) {
+        synchronized (trackedHomeRoots) {
+            for (View root : trackedHomeRoots) {
                 if (root != null) {
-                    updateStockBatteryVisibility(root, active);
+                    applyBarInsets(root, prefs);
+                    attachOrUpdateClusterOnRoot(root, TAG_HOME_CLUSTER, true, prefs);
                 }
             }
         }
-        refreshBatteryHolders(prefs);
-        applyOrderedSlotsRepo(prefs);
-    }
-
-    private static void hookIconSlotOrdering(XposedModule module, ClassLoader classLoader, SharedPreferences prefs) {
-        try {
-            int configIconsId = Resources.getSystem().getIdentifier("config_statusBarIcons", "array", "android");
-            if (configIconsId != 0) {
-                Method getStringArray = Resources.class.getDeclaredMethod("getStringArray", int.class);
-                module.hook(getStringArray).intercept(chain -> {
-                    Object res = chain.proceed();
-                    try {
-                        Object[] args = chain.getArgs().toArray();
-                        if (args.length > 0
-                                && args[0] instanceof Integer id
-                                && id == configIconsId
-                                && isActive(prefs)
-                                && res instanceof String[] arr) {
-                            return reorderMobileBeforeWifiArray(arr);
-                        }
-                    } catch (Throwable ignored) {}
-                    return res;
-                });
-            }
-        } catch (Throwable t) {
-            module.log(Log.WARN, TAG, "Resources icon order hook skipped: " + t.getMessage());
-        }
-
-        try {
-            Class<?> repoClass = Class.forName(ORDERED_SLOTS_REPO_CLASS, false, classLoader);
-            for (Constructor<?> ctor : repoClass.getDeclaredConstructors()) {
-                module.hook(ctor).intercept(chain -> {
-                    Object res = chain.proceed();
-                    try {
-                        Object repo = chain.getThisObject();
-                        if (repo != null) {
-                            orderedSlotsRepoRef = new WeakReference<>(repo);
-                            applyOrderedSlotsRepo(prefs);
-                        }
-                    } catch (Throwable ignored) {}
-                    return res;
-                });
-            }
-        } catch (Throwable ignored) {}
-
-        try {
-            Class<?> iconMgrClass = null;
-            try {
-                iconMgrClass = Class.forName(ICON_MANAGER_CLASS, false, classLoader);
-            } catch (ClassNotFoundException ignored) {
-                iconMgrClass = Class.forName(TINTED_ICON_MANAGER_CLASS, false, classLoader);
-            }
-            if (iconMgrClass != null) {
-                for (Method m : iconMgrClass.getDeclaredMethods()) {
-                    String n = m.getName();
-                    if ("addNewWifiIcon".equals(n) || "addNewMobileIcon".equals(n)
-                            || "addHolder".equals(n) || "onIconAdded".equals(n)) {
-                        module.hook(m).intercept(chain -> {
-                            Object res = chain.proceed();
-                            try {
-                                if (isActive(prefs)) {
-                                    reorderViewIconGroup(chain.getThisObject());
-                                }
-                            } catch (Throwable ignored) {}
-                            return res;
-                        });
-                    }
+        synchronized (trackedKeyguardRoots) {
+            for (View kgRoot : trackedKeyguardRoots) {
+                if (kgRoot != null) {
+                    attachOrUpdateClusterOnRoot(kgRoot, TAG_KEYGUARD_CLUSTER, false, prefs);
+                    syncKeyguardClusterTint(kgRoot);
                 }
             }
-        } catch (Throwable ignored) {}
-    }
-
-    private static String[] reorderMobileBeforeWifiArray(String[] arr) {
-        int wifiIdx = -1;
-        int mobileIdx = -1;
-        for (int i = 0; i < arr.length; i++) {
-            if ("wifi".equals(arr[i])) wifiIdx = i;
-            else if ("mobile".equals(arr[i])) mobileIdx = i;
         }
-        if (wifiIdx >= 0 && mobileIdx >= 0 && wifiIdx < mobileIdx) {
-            List<String> list = new ArrayList<>(Arrays.asList(arr));
-            list.remove(wifiIdx);
-            int newMobileIdx = list.indexOf("mobile");
-            list.add(newMobileIdx + 1, "wifi");
-            return list.toArray(new String[0]);
-        }
-        return arr;
-    }
-
-    @SuppressWarnings("unchecked")
-    private static void applyOrderedSlotsRepo(SharedPreferences prefs) {
-        try {
-            Object repo = orderedSlotsRepoRef.get();
-            if (repo == null) return;
-            Field flowField = findFieldRecursive(repo.getClass(), "_orderedIconSlotNames");
-            if (flowField == null) return;
-            Object stateFlow = flowField.get(repo);
-            if (stateFlow == null) return;
-
-            Method getValue = stateFlow.getClass().getMethod("getValue");
-            Method setValue = stateFlow.getClass().getMethod("setValue", Object.class);
-            Object currentObj = getValue.invoke(stateFlow);
-            if (!(currentObj instanceof List<?> rawList)) return;
-
-            List<String> list = new ArrayList<>();
-            for (Object item : rawList) {
-                if (item instanceof String s) list.add(s);
-            }
-
-            int wifiIdx = list.indexOf("wifi");
-            int mobileIdx = list.indexOf("mobile");
-            if (wifiIdx < 0 || mobileIdx < 0) return;
-
-            boolean wantMobileFirst = isActive(prefs);
-            if (wantMobileFirst && wifiIdx < mobileIdx) {
-                list.remove(wifiIdx);
-                int mIdx = list.indexOf("mobile");
-                list.add(mIdx + 1, "wifi");
-                setValue.invoke(stateFlow, list);
-            } else if (!wantMobileFirst && mobileIdx < wifiIdx) {
-                list.remove(wifiIdx);
-                int mIdx = list.indexOf("mobile");
-                list.add(Math.max(0, mIdx), "wifi");
-                setValue.invoke(stateFlow, list);
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    private static void reorderViewIconGroup(Object iconManager) {
-        if (iconManager == null) return;
-        Field groupField = findFieldRecursive(iconManager.getClass(), "mGroup");
-        if (groupField == null) return;
-        try {
-            Object g = groupField.get(iconManager);
-            if (!(g instanceof ViewGroup parent)) return;
-            Resources res = parent.getResources();
-            int wifiId = res.getIdentifier("wifi_combo", "id", SYSTEMUI_PKG);
-            int mobileId = res.getIdentifier("mobile_combo", "id", SYSTEMUI_PKG);
-            if (wifiId == 0 || mobileId == 0) return;
-
-            int wifiIndex = -1;
-            int lastMobileIndex = -1;
-            View wifiView = null;
-            for (int i = 0; i < parent.getChildCount(); i++) {
-                View child = parent.getChildAt(i);
-                if (child.getId() == wifiId) {
-                    wifiIndex = i;
-                    wifiView = child;
-                } else if (child.getId() == mobileId) {
-                    lastMobileIndex = i;
+        synchronized (trackedHomeClocks) {
+            for (TextView tv : trackedHomeClocks) {
+                if (tv != null) {
+                    applyClockAndMoon(tv, prefs);
                 }
             }
-            if (wifiView != null && wifiIndex >= 0 && lastMobileIndex > wifiIndex) {
-                parent.removeView(wifiView);
-                parent.addView(wifiView, lastMobileIndex);
+        }
+        notifyClusterStateChanged();
+        notifyDndStateChanged(prefs);
+    }
+
+    private static void updateAllClockTextsOnly(SharedPreferences prefs) {
+        synchronized (trackedHomeClocks) {
+            for (TextView tv : trackedHomeClocks) {
+                if (tv != null && tv.isAttachedToWindow()) {
+                    String formatted = formatIosClockText(tv.getContext(), prefs);
+                    tv.setText(formatted);
+                }
             }
-        } catch (Throwable ignored) {}
+        }
+        synchronized (trackedMirrorClocks) {
+            for (IosMirrorClockBox box : trackedMirrorClocks) {
+                if (box != null && box.isAttachedToWindow() && box.getVisibility() == View.VISIBLE) {
+                    box.clockText.setText(formatIosClockText(box.getContext(), prefs));
+                }
+            }
+        }
     }
 
     private static void hookClock(XposedModule module, ClassLoader classLoader, SharedPreferences prefs) {
         try {
             Class<?> clockClass = Class.forName(CLOCK_CLASS, false, classLoader);
+            int hookedCount = 0;
             for (Method method : clockClass.getDeclaredMethods()) {
                 String name = method.getName();
                 if ("updateClock".equals(name)) {
                     try {
                         module.deoptimize(method);
                     } catch (Throwable ignored) {}
-
                     module.hook(method).intercept(chain -> {
                         Object result = chain.proceed();
                         try {
-                            Object target = chain.getThisObject();
-                            if (target instanceof TextView tv) {
-                                trackedClocks.add(tv);
-                                ensureBatteryReceiverRegistered(tv.getContext());
-                                if (isActive(prefs)) {
-                                    applyClockStyle(tv, prefs);
+                            if (chain.getThisObject() instanceof TextView tv) {
+                                ensureSystemStateMonitorsRegistered(tv.getContext());
+                                View homeRoot = findAncestorByClassName(tv, STATUS_BAR_VIEW_CLASS);
+                                if (homeRoot != null && isPrimaryHomeClock(tv, homeRoot)) {
+                                    trackedHomeClocks.add(tv);
+                                    trackedHomeRoots.add(homeRoot);
+                                    ensureSecondsTicker(prefs);
+                                    applyClockAndMoon(tv, prefs);
+                                    attachOrUpdateClusterOnRoot(homeRoot, TAG_HOME_CLUSTER, true, prefs);
                                 }
                             }
                         } catch (Throwable t) {
-                            module.log(Log.WARN, TAG, "Clock styling error: " + t.getMessage());
+                            logWarn("Clock update hook error: " + t.getMessage());
                         }
                         return result;
                     });
+                    hookedCount++;
                 } else if ("onDarkChanged".equals(name)) {
                     module.hook(method).intercept(chain -> {
                         Object result = chain.proceed();
                         try {
                             Object target = chain.getThisObject();
                             Object[] args = chain.getArgs().toArray();
-                            if (args.length >= 3 && args[2] instanceof Integer rawTint) {
-                                if (target instanceof TextView tv && !prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_PILL, false)) {
-                                    lastClockNaturalTint = tv.getCurrentTextColor();
-                                } else {
-                                    lastClockNaturalTint = rawTint;
+                            if (target instanceof TextView tv && args.length >= 3 && args[2] instanceof Integer rawTint) {
+                                View homeRoot = findAncestorByClassName(tv, STATUS_BAR_VIEW_CLASS);
+                                if (homeRoot != null && isPrimaryHomeClock(tv, homeRoot)) {
+                                    Collection<?> areas = (args[0] instanceof Collection<?> c) ? c : null;
+                                    lastDarkAreas = areas;
+                                    int naturalTint = computeAreaTint(areas, tv, rawTint);
+                                    lastClockNaturalTint = naturalTint;
+                                    if (isActive(prefs) && prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_PILL, false)) {
+                                        tv.setTextColor(Color.WHITE);
+                                    }
+                                    updateMoonAndMirrorTint(naturalTint, prefs);
+                                    updateHomeClustersTint(areas, rawTint);
                                 }
-                                updateHomeBatteryTintFromDarkEvent(classLoader, args[0], rawTint);
                             }
                         } catch (Throwable ignored) {}
                         return result;
                     });
-                }
-            }
-        } catch (Throwable t) {
-            module.log(Log.ERROR, TAG, "Failed to hook Clock: " + t.getMessage());
-        }
-    }
-
-    private static void hookStatusBarContainer(XposedModule module, ClassLoader classLoader, SharedPreferences prefs) {
-        try {
-            Class<?> barClass = Class.forName(STATUS_BAR_VIEW_CLASS, false, classLoader);
-            Method onAttached = barClass.getDeclaredMethod("onAttachedToWindow");
-            module.hook(onAttached).intercept(chain -> {
-                Object result = chain.proceed();
-                try {
-                    Object target = chain.getThisObject();
-                    if (target instanceof View view) {
-                        trackedBarContainers.add(view);
-                        ensureBatteryReceiverRegistered(view.getContext());
-                        if (isActive(prefs)) {
-                            applyBarInsets(view, prefs);
-                        }
-                        attachOrUpdateBatteryOnRoot(view, TAG_HOME_BATTERY, true, prefs);
-                    }
-                } catch (Throwable t) {
-                    module.log(Log.WARN, TAG, "PhoneStatusBarView styling error: " + t.getMessage());
-                }
-                return result;
-            });
-        } catch (Throwable t) {
-            module.log(Log.WARN, TAG, "PhoneStatusBarView hook skipped: " + t.getMessage());
-        }
-    }
-
-    private static void applyClockStyle(TextView tv, SharedPreferences prefs) {
-        float density = tv.getResources().getDisplayMetrics().density;
-        float sizeSp = prefs.getFloat(TransiOSPrefs.KEY_SB_CLOCK_SIZE, 15f);
-        boolean bold = prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_BOLD, true);
-        boolean bluePill = prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_PILL, false);
-        boolean showSeconds = prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_SECONDS, false);
-        String era = currentEra(prefs);
-        String clockPos = prefs.getString(TransiOSPrefs.KEY_SB_CLOCK_POS, "left");
-        int cutoutMarginPx = Math.round(prefs.getInt(TransiOSPrefs.KEY_SB_CUTOUT_MARGIN, 8) * density);
-
-        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
-        Typeface tf = bold
-                ? Typeface.create(Typeface.SANS_SERIF, 600, false)
-                : Typeface.create(Typeface.SANS_SERIF, 400, false);
-        tv.setTypeface(tf);
-        tv.setLetterSpacing(-0.02f);
-
-        boolean use24h = DateFormat.is24HourFormat(tv.getContext());
-        String timeBase = use24h
-                ? (showSeconds ? "HH:mm:ss" : "HH:mm")
-                : (showSeconds ? "h:mm:ss" : "h:mm");
-
-        if ("ipados".equals(era)) {
-            String pattern = timeBase + "  EEE, MMM d";
-            tv.setText(new SimpleDateFormat(pattern, Locale.getDefault()).format(new Date()));
-        } else if (showSeconds) {
-            tv.setText(new SimpleDateFormat(timeBase, Locale.getDefault()).format(new Date()));
-        }
-
-        if (bluePill) {
-            GradientDrawable pill = new GradientDrawable();
-            pill.setColor(Color.parseColor("#0A84FF"));
-            pill.setCornerRadius(999f);
-            tv.setBackground(pill);
-            tv.setTextColor(Color.WHITE);
-            int padH = Math.round(8f * density);
-            int padV = Math.round(2f * density);
-            tv.setPaddingRelative(padH, padV, padH, padV);
-        } else if (tv.getBackground() instanceof GradientDrawable) {
-            tv.setBackground(null);
-            tv.setPaddingRelative(0, 0, 0, 0);
-            tv.setTextColor(lastClockNaturalTint);
-        }
-
-        if (tv.getLayoutParams() instanceof LinearLayout.LayoutParams lp) {
-            if ("center".equals(clockPos)) {
-                lp.gravity = Gravity.CENTER;
-            } else if ("right".equals(clockPos)) {
-                lp.gravity = Gravity.END | Gravity.CENTER_VERTICAL;
-            } else {
-                lp.gravity = Gravity.START | Gravity.CENTER_VERTICAL;
-            }
-            lp.setMarginEnd(cutoutMarginPx);
-            tv.setLayoutParams(lp);
-        }
-    }
-
-    private static void applyBarInsets(View view, SharedPreferences prefs) {
-        float density = view.getResources().getDisplayMetrics().density;
-        int padStart = Math.round(prefs.getInt(TransiOSPrefs.KEY_SB_PAD_START, 14) * density);
-        int padEnd = Math.round(prefs.getInt(TransiOSPrefs.KEY_SB_PAD_END, 14) * density);
-        int safeMargin = Math.round(prefs.getInt(TransiOSPrefs.KEY_SB_CUTOUT_MARGIN, 8) * density);
-        String cutoutMode = prefs.getString(TransiOSPrefs.KEY_SB_CUTOUT_POS, "auto");
-
-        int extraStart = 0;
-        int extraEnd = 0;
-
-        if ("left".equals(cutoutMode)) {
-            extraStart = safeMargin;
-        } else if ("right".equals(cutoutMode)) {
-            extraEnd = safeMargin;
-        } else if ("auto".equals(cutoutMode)) {
-            WindowInsets insets = view.getRootWindowInsets();
-            if (insets != null && insets.getDisplayCutout() != null) {
-                DisplayCutout cutout = insets.getDisplayCutout();
-                if (cutout.getSafeInsetLeft() > 0) extraStart = safeMargin;
-                if (cutout.getSafeInsetRight() > 0) extraEnd = safeMargin;
-            }
-        }
-
-        view.setPaddingRelative(
-                padStart + extraStart,
-                view.getPaddingTop(),
-                padEnd + extraEnd,
-                view.getPaddingBottom()
-        );
-    }
-
-    private static void hookMobileSignal(XposedModule module, ClassLoader classLoader, SharedPreferences prefs) {
-        try {
-            Class<?> sigClass = Class.forName(SIGNAL_DRAWABLE_CLASS, false, classLoader);
-            Method drawMethod = sigClass.getDeclaredMethod("draw", Canvas.class);
-            module.hook(drawMethod).intercept(chain -> {
-                Object self = chain.getThisObject();
-                if (self instanceof Drawable drawable) {
-                    trackedSignalDrawables.add(drawable);
-                }
-                if (!isActive(prefs)) {
-                    return chain.proceed();
-                }
-                try {
-                    Drawable drawable = (Drawable) self;
-                    Object[] args = chain.getArgs().toArray();
-                    if (drawable == null || args.length == 0 || !(args[0] instanceof Canvas canvas)) {
-                        return chain.proceed();
-                    }
-
-                    int packed = drawable.getLevel();
-                    int rawState = (packed & 0xff0000) >> 16;
-                    int baseState = rawState & 0x0f;
-                    int numLevels = (packed & 0xff00) >> 8;
-                    int actualLevel = packed & 0xff;
-                    boolean disconnected = (baseState == 3);
-                    int maxBars = Math.max(1, (numLevels > 1 ? numLevels - 1 : 4));
-
-                    int fgColor = homeStatusBarTint;
-                    Paint fgPaint = getSignalForegroundPaint(sigClass, drawable);
-                    if (fgPaint != null) {
-                        fgColor = fgPaint.getColor();
-                    }
-
-                    android.graphics.Rect b = drawable.getBounds();
-                    float density = Math.max(1f, b.height() / 17f);
-                    try {
-                        density = Resources.getSystem().getDisplayMetrics().density;
-                    } catch (Throwable ignored) {}
-
-                    float w = b.width();
-                    float h = b.height();
-                    float insetX = w * 0.06f;
-                    float targetH = Math.min(h, 11.5f * density);
-                    float top = b.top + (h - targetH) / 2f;
-
-                    IosStatusBarIcons.drawSignal(
-                            canvas,
-                            b.left + insetX,
-                            top,
-                            Math.max(1f, w - insetX * 2f),
-                            targetH,
-                            density,
-                            currentEra(prefs),
-                            actualLevel,
-                            maxBars,
-                            disconnected,
-                            fgColor
-                    );
-                    return null;
-                } catch (Throwable t) {
-                    module.log(Log.WARN, TAG, "SignalDrawable draw fallback: " + t.getMessage());
-                    return chain.proceed();
-                }
-            });
-        } catch (Throwable t) {
-            module.log(Log.INFO, TAG, "SignalDrawable hook skipped: " + t.getMessage());
-        }
-
-        try {
-            Class<?> mobileKt = Class.forName(COMPOSE_MOBILE_ICON_KT, false, classLoader);
-            for (Method method : mobileKt.getDeclaredMethods()) {
-                String mName = method.getName();
-                if (mName.startsWith("MobileSignalIcon")) {
+                    hookedCount++;
+                } else if ("onColorsChanged".equals(name)) {
                     module.hook(method).intercept(chain -> {
-                        Integer prev = composeMaxSignalBars.get();
+                        Object result = chain.proceed();
                         try {
-                            for (Object arg : chain.getArgs()) {
-                                if (arg != null && arg.getClass().getName().contains("CellularTypeIconModel")) {
-                                    Method getNumLevels = arg.getClass().getMethod("getNumberOfLevels");
-                                    Object nl = getNumLevels.invoke(arg);
-                                    if (nl instanceof Integer n) {
-                                        composeMaxSignalBars.set(Math.max(1, n - 1));
+                            if (chain.getThisObject() instanceof TextView tv) {
+                                View homeRoot = findAncestorByClassName(tv, STATUS_BAR_VIEW_CLASS);
+                                if (homeRoot != null && isPrimaryHomeClock(tv, homeRoot)) {
+                                    int natural = tv.getCurrentTextColor();
+                                    lastClockNaturalTint = natural;
+                                    if (isActive(prefs) && prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_PILL, false)) {
+                                        tv.setTextColor(Color.WHITE);
                                     }
-                                    break;
-                                }
-                            }
-                            return chain.proceed();
-                        } finally {
-                            if (prev == null) composeMaxSignalBars.remove();
-                            else composeMaxSignalBars.set(prev);
-                        }
-                    });
-                } else if (mName.startsWith("drawMobileSignalBar")) {
-                    module.hook(method).intercept(chain -> {
-                        if (!isActive(prefs)) {
-                            return chain.proceed();
-                        }
-                        try {
-                            Object[] args = chain.getArgs().toArray();
-                            if (args.length < 6
-                                    || !(args[1] instanceof Integer level)
-                                    || !(args[2] instanceof Integer bar)) {
-                                return chain.proceed();
-                            }
-                            if (bar > 1) {
-                                return null;
-                            }
-
-                            Object drawScope = args[0];
-                            Canvas nativeCanvas = extractNativeCanvasFromDrawScope(classLoader, drawScope);
-                            if (nativeCanvas == null) {
-                                return chain.proceed();
-                            }
-
-                            float[] size = extractSizeFromDrawScope(drawScope, nativeCanvas);
-                            float density = extractDensityFromDrawScope(drawScope);
-                            int tintColor = homeStatusBarTint;
-                            if (args[5] instanceof Long composeColorLong) {
-                                tintColor = composeColorLongToArgb(classLoader, composeColorLong);
-                            }
-
-                            Integer maxBarsObj = composeMaxSignalBars.get();
-                            int maxBars = maxBarsObj != null ? maxBarsObj : 4;
-
-                            IosStatusBarIcons.drawSignal(
-                                    nativeCanvas,
-                                    0f,
-                                    0f,
-                                    size[0],
-                                    size[1],
-                                    density,
-                                    currentEra(prefs),
-                                    level,
-                                    maxBars,
-                                    false,
-                                    tintColor
-                            );
-                            return null;
-                        } catch (Throwable t) {
-                            module.log(Log.WARN, TAG, "Compose signal draw fallback: " + t.getMessage());
-                            return chain.proceed();
-                        }
-                    });
-                } else if (mName.startsWith("drawSignalExclamationCutout")) {
-                    module.hook(method).intercept(chain -> {
-                        if (isActive(prefs)) {
-                            return null;
-                        }
-                        return chain.proceed();
-                    });
-                }
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    private static Paint getSignalForegroundPaint(Class<?> sigClass, Drawable drawable) {
-        try {
-            if (signalFgPaintField == null) {
-                Field f = sigClass.getDeclaredField("mForegroundPaint");
-                f.setAccessible(true);
-                signalFgPaintField = f;
-            }
-            Object p = signalFgPaintField.get(drawable);
-            if (p instanceof Paint paint) return paint;
-        } catch (Throwable ignored) {}
-        return null;
-    }
-
-    private static void hookWifiIcon(XposedModule module, ClassLoader classLoader, SharedPreferences prefs) {
-        try {
-            Class<?> companionClass = Class.forName(WIFI_ICON_COMPANION_CLASS, false, classLoader);
-            for (Method m : companionClass.getDeclaredMethods()) {
-                if (!"fromModel".equals(m.getName())) continue;
-                module.hook(m).intercept(chain -> {
-                    Object wifiIconResult = chain.proceed();
-                    try {
-                        Object[] args = chain.getArgs().toArray();
-                        if (args.length > 0 && args[0] != null && wifiIconResult != null) {
-                            recordWifiModelMapping(args[0], wifiIconResult);
-                        }
-                    } catch (Throwable ignored) {}
-                    return wifiIconResult;
-                });
-            }
-        } catch (Throwable ignored) {}
-
-        try {
-            Class<?> wifiVmClass = Class.forName(COMPOSE_WIFI_VM_CLASS, false, classLoader);
-            Method getIcon = wifiVmClass.getDeclaredMethod("getIcon");
-            module.hook(getIcon).intercept(chain -> {
-                Object stockIcon = chain.proceed();
-                if (!isActive(prefs) || stockIcon == null) {
-                    return stockIcon;
-                }
-                try {
-                    if (!stockIcon.getClass().getName().endsWith("Icon$Resource")) {
-                        return stockIcon;
-                    }
-                    int resId = extractIconResId(stockIcon);
-                    if (resId == 0) return stockIcon;
-
-                    Context ctx = extractContextField(chain.getThisObject());
-                    Resources res = ctx != null ? ctx.getResources() : Resources.getSystem();
-                    Integer level = resolveWifiLevel(res, resId);
-                    if (level == null) {
-                        return stockIcon;
-                    }
-
-                    float density = res.getDisplayMetrics().density;
-                    IosStatusBarIcons.IosWifiDrawable iosWifi =
-                            new IosStatusBarIcons.IosWifiDrawable(density, currentEra(prefs), level);
-                    trackedWifiDrawables.add(iosWifi);
-
-                    Object contentDesc = stockIcon.getClass().getMethod("getContentDescription").invoke(stockIcon);
-                    Object loadedIcon = createComposeLoadedIcon(classLoader, iosWifi, contentDesc);
-                    return loadedIcon != null ? loadedIcon : stockIcon;
-                } catch (Throwable t) {
-                    module.log(Log.WARN, TAG, "Compose WifiIcon fallback: " + t.getMessage());
-                    return stockIcon;
-                }
-            });
-        } catch (Throwable ignored) {}
-
-        try {
-            Class<?> sbIconKt = Class.forName(
-                    "com.android.systemui.statusbar.shared.ui.compose.StatusBarIconKt",
-                    false,
-                    classLoader
-            );
-            for (Method m : sbIconKt.getDeclaredMethods()) {
-                if (!m.getName().startsWith("StatusBarIcon")) continue;
-                module.hook(m).intercept(chain -> {
-                    if (isActive(prefs)) {
-                        try {
-                            Object[] args = chain.getArgs().toArray();
-                            if (args.length > 0 && args[0] != null
-                                    && args[0].getClass().getName().endsWith("Icon$Resource")) {
-                                int resId = extractIconResId(args[0]);
-                                Integer level = (resId != 0) ? wifiResLevelMap.get(resId) : null;
-                                if (level != null) {
-                                    float density = Resources.getSystem().getDisplayMetrics().density;
-                                    IosStatusBarIcons.IosWifiDrawable iosWifi =
-                                            new IosStatusBarIcons.IosWifiDrawable(density, currentEra(prefs), level);
-                                    trackedWifiDrawables.add(iosWifi);
-                                    Object desc = args[0].getClass().getMethod("getContentDescription").invoke(args[0]);
-                                    Object loaded = createComposeLoadedIcon(classLoader, iosWifi, desc);
-                                    if (loaded != null) {
-                                        args[0] = loaded;
-                                        return chain.proceed(args);
-                                    }
+                                    updateMoonAndMirrorTint(natural, prefs);
                                 }
                             }
                         } catch (Throwable ignored) {}
-                    }
-                    return chain.proceed();
-                });
+                        return result;
+                    });
+                    hookedCount++;
+                }
             }
-        } catch (Throwable ignored) {}
+            logInfo("Hooked Clock methods: " + hookedCount);
+        } catch (Throwable t) {
+            logWarn("Failed to hook Clock: " + t.getMessage());
+        }
+    }
+
+    private static boolean isPrimaryHomeClock(TextView tv, View homeRoot) {
+        View startClock = findFirstClockInStartArea(homeRoot);
+        return startClock == null || startClock == tv;
+    }
+
+    private static View findFirstClockInStartArea(View homeRoot) {
+        if (!(homeRoot instanceof ViewGroup rootGroup)) return null;
+        for (int i = 0; i < rootGroup.getChildCount(); i++) {
+            View child = rootGroup.getChildAt(i);
+            if (child instanceof LinearLayout barContents && barContents.getOrientation() == LinearLayout.HORIZONTAL) {
+                if (barContents.getChildCount() > 0) {
+                    View firstHalf = barContents.getChildAt(0);
+                    View clock = findDescendantByClassName(firstHalf, CLOCK_CLASS);
+                    if (clock != null) return clock;
+                }
+            }
+        }
+        return findDescendantByClassName(homeRoot, CLOCK_CLASS);
+    }
+
+    private static void hookStatusBarContainers(XposedModule module, ClassLoader classLoader, SharedPreferences prefs) {
+        try {
+            Class<?> barClass = Class.forName(STATUS_BAR_VIEW_CLASS, false, classLoader);
+            int hooked = 0;
+            for (Method m : barClass.getDeclaredMethods()) {
+                String n = m.getName();
+                if ("onAttachedToWindow".equals(n) || "onFinishInflate".equals(n)) {
+                    module.hook(m).intercept(chain -> {
+                        Object result = chain.proceed();
+                        try {
+                            if (chain.getThisObject() instanceof View view) {
+                                trackedHomeRoots.add(view);
+                                ensureSystemStateMonitorsRegistered(view.getContext());
+                                applyBarInsets(view, prefs);
+                                attachOrUpdateClusterOnRoot(view, TAG_HOME_CLUSTER, true, prefs);
+                                view.post(() -> {
+                                    applyBarInsets(view, prefs);
+                                    attachOrUpdateClusterOnRoot(view, TAG_HOME_CLUSTER, true, prefs);
+                                });
+                            }
+                        } catch (Throwable t) {
+                            logWarn("PhoneStatusBarView hook error: " + t.getMessage());
+                        }
+                        return result;
+                    });
+                    hooked++;
+                }
+            }
+            logInfo("Hooked PhoneStatusBarView lifecycle methods: " + hooked);
+        } catch (Throwable t) {
+            logWarn("PhoneStatusBarView hook skipped: " + t.getMessage());
+        }
 
         try {
-            Class<?> ivBinder = Class.forName(
-                    "com.android.systemui.common.ui.binder.IconViewBinder",
-                    false,
-                    classLoader
-            );
-            for (Method m : ivBinder.getDeclaredMethods()) {
-                if (!"bind".equals(m.getName())) continue;
-                module.hook(m).intercept(chain -> {
-                    Object res = chain.proceed();
-                    try {
-                        Object[] args = chain.getArgs().toArray();
-                        if (args.length >= 2
-                                && args[0] != null
-                                && args[1] instanceof ImageView iv
-                                && isWifiSignalImageView(iv)
-                                && args[0].getClass().getName().endsWith("Icon$Resource")) {
-                            int resId = extractIconResId(args[0]);
-                            if (resId != 0) {
-                                trackedWifiImageViews.put(iv, resId);
-                                if (isActive(prefs)) {
-                                    applyWifiDrawableToImageView(iv, resId, currentEra(prefs));
+            Class<?> kgViewClass = Class.forName(KEYGUARD_SB_VIEW_CLASS, false, classLoader);
+            int hooked = 0;
+            for (Method m : kgViewClass.getDeclaredMethods()) {
+                String n = m.getName();
+                if ("onAttachedToWindow".equals(n) || "onFinishInflate".equals(n)) {
+                    module.hook(m).intercept(chain -> {
+                        Object res = chain.proceed();
+                        try {
+                            if (chain.getThisObject() instanceof View kgRoot) {
+                                trackedKeyguardRoots.add(kgRoot);
+                                ensureSystemStateMonitorsRegistered(kgRoot.getContext());
+                                attachOrUpdateClusterOnRoot(kgRoot, TAG_KEYGUARD_CLUSTER, false, prefs);
+                                syncKeyguardClusterTint(kgRoot);
+                                kgRoot.post(() -> {
+                                    attachOrUpdateClusterOnRoot(kgRoot, TAG_KEYGUARD_CLUSTER, false, prefs);
+                                    syncKeyguardClusterTint(kgRoot);
+                                });
+                            }
+                        } catch (Throwable t) {
+                            logWarn("KeyguardStatusBarView hook error: " + t.getMessage());
+                        }
+                        return res;
+                    });
+                    hooked++;
+                } else if ("onThemeChanged".equals(n) || "updateIconsAndTextColors".equals(n)) {
+                    module.hook(m).intercept(chain -> {
+                        Object res = chain.proceed();
+                        try {
+                            if (chain.getThisObject() instanceof View kgRoot) {
+                                syncKeyguardClusterTint(kgRoot);
+                            }
+                        } catch (Throwable ignored) {}
+                        return res;
+                    });
+                    hooked++;
+                }
+            }
+            logInfo("Hooked KeyguardStatusBarView methods: " + hooked);
+        } catch (Throwable t) {
+            logWarn("KeyguardStatusBarView hook skipped: " + t.getMessage());
+        }
+
+        hookViewControllerAttach(module, classLoader, PHONE_SB_CONTROLLER_CLASS, TAG_HOME_CLUSTER, true, prefs);
+        hookViewControllerAttach(module, classLoader, KEYGUARD_SB_CONTROLLER_CLASS, TAG_KEYGUARD_CLUSTER, false, prefs);
+    }
+
+    private static void hookViewControllerAttach(
+            XposedModule module,
+            ClassLoader classLoader,
+            String controllerClassName,
+            String clusterTag,
+            boolean isHome,
+            SharedPreferences prefs
+    ) {
+        try {
+            Class<?> ctrlClass = Class.forName(controllerClassName, false, classLoader);
+            for (Method m : ctrlClass.getDeclaredMethods()) {
+                if ("onViewAttached".equals(m.getName())) {
+                    module.hook(m).intercept(chain -> {
+                        Object res = chain.proceed();
+                        try {
+                            Field viewField = findFieldRecursive(chain.getThisObject().getClass(), "mView");
+                            if (viewField != null && viewField.get(chain.getThisObject()) instanceof View root) {
+                                if (isHome) trackedHomeRoots.add(root);
+                                else trackedKeyguardRoots.add(root);
+                                ensureSystemStateMonitorsRegistered(root.getContext());
+                                attachOrUpdateClusterOnRoot(root, clusterTag, isHome, prefs);
+                                if (!isHome) {
+                                    syncKeyguardClusterTint(root);
                                 }
                             }
-                        }
-                    } catch (Throwable ignored) {}
-                    return res;
-                });
-            }
-        } catch (Throwable ignored) {}
-
-        try {
-            Method setImgRes = ImageView.class.getDeclaredMethod("setImageResource", int.class);
-            module.hook(setImgRes).intercept(chain -> {
-                Object self = chain.getThisObject();
-                Object[] args = chain.getArgs().toArray();
-                if (!(self instanceof ImageView iv) || args.length == 0 || !(args[0] instanceof Integer resId) || resId == 0) {
-                    return chain.proceed();
-                }
-                if (!isWifiSignalImageView(iv)) {
-                    return chain.proceed();
-                }
-                trackedWifiImageViews.put(iv, resId);
-                if (!isActive(prefs)) {
-                    return chain.proceed();
-                }
-                if (applyWifiDrawableToImageView(iv, resId, currentEra(prefs))) {
-                    return null;
-                }
-                return chain.proceed();
-            });
-        } catch (Throwable t) {
-            module.log(Log.WARN, TAG, "ImageView Wi-Fi hook skipped: " + t.getMessage());
-        }
-    }
-
-    private static void recordWifiModelMapping(Object wifiNetworkModel, Object wifiIconResult) {
-        String modelName = wifiNetworkModel.getClass().getName();
-        String resultName = wifiIconResult.getClass().getName();
-        if (!resultName.endsWith("Visible")) return;
-
-        int resId = extractVisibleWifiResId(wifiIconResult);
-        if (resId == 0) return;
-
-        if (modelName.endsWith("$Inactive")) {
-            wifiResLevelMap.put(resId, 0);
-        } else if (modelName.endsWith("$Active")) {
-            try {
-                Method getHotspot = wifiNetworkModel.getClass().getMethod("getHotspotDeviceType");
-                Object hs = getHotspot.invoke(wifiNetworkModel);
-                if (hs != null && !"NONE".equals(String.valueOf(hs))) {
-                    return;
-                }
-            } catch (Throwable ignored) {}
-
-            try {
-                Method getLevel = wifiNetworkModel.getClass().getMethod("getLevel");
-                Object lvl = getLevel.invoke(wifiNetworkModel);
-                if (lvl instanceof Integer l) {
-                    wifiResLevelMap.put(resId, Math.max(0, Math.min(4, l)));
-                }
-            } catch (Throwable ignored) {}
-        }
-    }
-
-    private static boolean applyWifiDrawableToImageView(ImageView iv, int resId, String era) {
-        try {
-            Resources res = iv.getResources();
-            Integer level = resolveWifiLevel(res, resId);
-            if (level == null) return false;
-
-            float density = res.getDisplayMetrics().density;
-            IosStatusBarIcons.IosWifiDrawable drawable;
-            if (iv.getDrawable() instanceof IosStatusBarIcons.IosWifiDrawable existing) {
-                drawable = existing;
-                drawable.updateState(era, level);
-            } else {
-                drawable = new IosStatusBarIcons.IosWifiDrawable(density, era, level);
-                trackedWifiDrawables.add(drawable);
-            }
-
-            ColorStateList tintList = iv.getImageTintList();
-            if (tintList != null) {
-                drawable.setTintList(tintList);
-            } else {
-                drawable.setTint(homeStatusBarTint);
-            }
-            iv.setImageDrawable(drawable);
-            return true;
-        } catch (Throwable ignored) {
-            return false;
-        }
-    }
-
-    private static boolean isWifiSignalImageView(ImageView iv) {
-        ViewGroup p = (iv.getParent() instanceof ViewGroup vg) ? vg : null;
-        for (int depth = 0; depth < 3 && p != null; depth++) {
-            String cn = p.getClass().getName();
-            if (cn.endsWith("ModernStatusBarWifiView") || cn.endsWith("StatusBarWifiView")) {
-                try {
-                    int wifiSigId = iv.getResources().getIdentifier("wifi_signal", "id", SYSTEMUI_PKG);
-                    return wifiSigId == 0 || iv.getId() == wifiSigId;
-                } catch (Throwable ignored) {
-                    return true;
-                }
-            }
-            p = (p.getParent() instanceof ViewGroup next) ? next : null;
-        }
-        return false;
-    }
-
-    private static Integer resolveWifiLevel(Resources res, int resId) {
-        Integer cached = wifiResLevelMap.get(resId);
-        if (cached != null) return cached;
-        if (res == null) return null;
-        try {
-            String entry = res.getResourceEntryName(resId).toLowerCase(Locale.US);
-            if (entry.contains("hotspot")) return null;
-            if (!entry.contains("wifi")) return null;
-            if (entry.contains("no_network") || entry.endsWith("_0") || entry.contains("_0_")) {
-                wifiResLevelMap.put(resId, 0);
-                return 0;
-            }
-            if (entry.endsWith("_1") || entry.contains("_1_")) {
-                wifiResLevelMap.put(resId, 1);
-                return 1;
-            }
-            if (entry.endsWith("_2") || entry.contains("_2_")) {
-                wifiResLevelMap.put(resId, 2);
-                return 2;
-            }
-            if (entry.endsWith("_3") || entry.contains("_3_")) {
-                wifiResLevelMap.put(resId, 3);
-                return 3;
-            }
-            if (entry.endsWith("_4") || entry.contains("_4_") || entry.contains("full")) {
-                wifiResLevelMap.put(resId, 4);
-                return 4;
-            }
-        } catch (Throwable ignored) {}
-        return null;
-    }
-
-    private static int extractVisibleWifiResId(Object wifiIconVisible) {
-        try {
-            Method getRes = wifiIconVisible.getClass().getMethod("getRes");
-            Object r = getRes.invoke(wifiIconVisible);
-            if (r instanceof Integer i) return i;
-        } catch (Throwable ignored) {}
-        try {
-            Method getIcon = wifiIconVisible.getClass().getMethod("getIcon");
-            Object icon = getIcon.invoke(wifiIconVisible);
-            if (icon != null) return extractIconResId(icon);
-        } catch (Throwable ignored) {}
-        return 0;
-    }
-
-    private static int extractIconResId(Object iconResource) {
-        for (String getter : new String[]{"getResId", "getRes"}) {
-            try {
-                Method m = iconResource.getClass().getMethod(getter);
-                Object r = m.invoke(iconResource);
-                if (r instanceof Integer i) return i;
-            } catch (Throwable ignored) {}
-        }
-        Field f = findFieldRecursive(iconResource.getClass(), "resId");
-        if (f == null) f = findFieldRecursive(iconResource.getClass(), "res");
-        if (f != null) {
-            try {
-                Object r = f.get(iconResource);
-                if (r instanceof Integer i) return i;
-            } catch (Throwable ignored) {}
-        }
-        return 0;
-    }
-
-    private static Object createComposeLoadedIcon(ClassLoader cl, Drawable drawable, Object contentDesc) {
-        try {
-            Class<?> loadedClass = Class.forName("com.android.systemui.common.shared.model.Icon$Loaded", false, cl);
-            for (Constructor<?> ctor : loadedClass.getDeclaredConstructors()) {
-                ctor.setAccessible(true);
-                Class<?>[] pTypes = ctor.getParameterTypes();
-                if (pTypes.length == 2 && Drawable.class.isAssignableFrom(pTypes[0])) {
-                    return ctor.newInstance(drawable, contentDesc);
-                } else if (pTypes.length == 3 && Drawable.class.isAssignableFrom(pTypes[0])
-                        && pTypes[2] == Integer.class) {
-                    return ctor.newInstance(drawable, contentDesc, null);
-                } else if (pTypes.length == 4 && Drawable.class.isAssignableFrom(pTypes[0])
-                        && pTypes[2] == Integer.class) {
-                    return ctor.newInstance(drawable, contentDesc, null, 4);
+                        } catch (Throwable ignored) {}
+                        return res;
+                    });
                 }
             }
         } catch (Throwable ignored) {}
-        return null;
     }
 
-    private static void hookBattery(XposedModule module, ClassLoader classLoader, SharedPreferences prefs) {
+    private static void hookBatteryAndTintSignals(XposedModule module, ClassLoader classLoader, SharedPreferences prefs) {
         try {
             Class<?> bcClass = Class.forName(BATTERY_CONTROLLER_CLASS, false, classLoader);
             for (Method m : bcClass.getDeclaredMethods()) {
@@ -1020,39 +503,6 @@ public final class StatusBarHook {
             }
         } catch (Throwable ignored) {}
 
-        hookViewControllerAttach(module, classLoader, PHONE_SB_CONTROLLER_CLASS, TAG_HOME_BATTERY, true, prefs);
-
-        hookViewControllerAttach(module, classLoader, KEYGUARD_SB_CONTROLLER_CLASS, TAG_KEYGUARD_BATTERY, false, prefs);
-        try {
-            Class<?> kgViewClass = Class.forName(KEYGUARD_SB_VIEW_CLASS, false, classLoader);
-            for (Method m : kgViewClass.getDeclaredMethods()) {
-                String n = m.getName();
-                if ("onAttachedToWindow".equals(n)) {
-                    module.hook(m).intercept(chain -> {
-                        Object res = chain.proceed();
-                        try {
-                            if (chain.getThisObject() instanceof View kgRoot) {
-                                ensureBatteryReceiverRegistered(kgRoot.getContext());
-                                attachOrUpdateBatteryOnRoot(kgRoot, TAG_KEYGUARD_BATTERY, false, prefs);
-                                syncKeyguardBatteryTint(kgRoot);
-                            }
-                        } catch (Throwable ignored) {}
-                        return res;
-                    });
-                } else if ("onThemeChanged".equals(n) || "updateIconsAndTextColors".equals(n)) {
-                    module.hook(m).intercept(chain -> {
-                        Object res = chain.proceed();
-                        try {
-                            if (chain.getThisObject() instanceof View kgRoot) {
-                                syncKeyguardBatteryTint(kgRoot);
-                            }
-                        } catch (Throwable ignored) {}
-                        return res;
-                    });
-                }
-            }
-        } catch (Throwable ignored) {}
-
         try {
             Class<?> modernClass = Class.forName(MODERN_SB_VIEW_CLASS, false, classLoader);
             for (Method m : modernClass.getDeclaredMethods()) {
@@ -1062,40 +512,9 @@ public final class StatusBarHook {
                         try {
                             Object[] args = chain.getArgs().toArray();
                             if (args.length >= 2 && args[1] instanceof Integer rawTint) {
-                                updateHomeBatteryTintFromDarkEvent(classLoader, args[0], rawTint);
-                            }
-                        } catch (Throwable ignored) {}
-                        return res;
-                    });
-                }
-            }
-        } catch (Throwable ignored) {}
-
-        hookComposeStockBatteryHiding(module, classLoader, prefs);
-    }
-
-    private static void hookViewControllerAttach(
-            XposedModule module,
-            ClassLoader classLoader,
-            String controllerClassName,
-            String holderTag,
-            boolean isHome,
-            SharedPreferences prefs
-    ) {
-        try {
-            Class<?> ctrlClass = Class.forName(controllerClassName, false, classLoader);
-            for (Method m : ctrlClass.getDeclaredMethods()) {
-                if ("onViewAttached".equals(m.getName())) {
-                    module.hook(m).intercept(chain -> {
-                        Object res = chain.proceed();
-                        try {
-                            Field viewField = findFieldRecursive(chain.getThisObject().getClass(), "mView");
-                            if (viewField != null && viewField.get(chain.getThisObject()) instanceof View root) {
-                                ensureBatteryReceiverRegistered(root.getContext());
-                                attachOrUpdateBatteryOnRoot(root, holderTag, isHome, prefs);
-                                if (!isHome) {
-                                    syncKeyguardBatteryTint(root);
-                                }
+                                Collection<?> areas = (args[0] instanceof Collection<?> c) ? c : null;
+                                lastDarkAreas = areas;
+                                updateHomeClustersTint(areas, rawTint);
                             }
                         } catch (Throwable ignored) {}
                         return res;
@@ -1105,316 +524,935 @@ public final class StatusBarHook {
         } catch (Throwable ignored) {}
     }
 
-    private static void hookComposeStockBatteryHiding(
-            XposedModule module,
-            ClassLoader classLoader,
-            SharedPreferences prefs
-    ) {
-        for (String containerClass : new String[]{
-                "com.android.systemui.statusbar.pipeline.shared.ui.composable.StatusBarRootKt",
-                "com.android.systemui.keyguard.ui.composable.elements.StatusBarElementProviderKt"
-        }) {
+    private static String formatIosClockText(Context ctx, SharedPreferences prefs) {
+        boolean showSeconds = prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_SECONDS, false);
+        String era = currentEra(prefs);
+        boolean use24h = DateFormat.is24HourFormat(ctx);
+        String timeBase = use24h
+                ? (showSeconds ? "HH:mm:ss" : "HH:mm")
+                : (showSeconds ? "h:mm:ss" : "h:mm");
+        String pattern = "ipados".equals(era) ? (timeBase + "  EEE, MMM d") : timeBase;
+        return new SimpleDateFormat(pattern, Locale.getDefault()).format(new Date());
+    }
+
+    private static void applyClockAndMoon(TextView tv, SharedPreferences prefs) {
+        View homeRoot = findAncestorByClassName(tv, STATUS_BAR_VIEW_CLASS);
+        boolean active = isActive(prefs);
+        float density = tv.getResources().getDisplayMetrics().density;
+
+        if (!active) {
+            tv.setAlpha(1f);
+            tv.setLetterSpacing(0f);
+            if (tv.getBackground() instanceof GradientDrawable) {
+                tv.setBackground(null);
+                tv.setPaddingRelative(0, 0, 0, 0);
+                tv.setTextColor(lastClockNaturalTint);
+            }
+            IosDndMoonView moon = findDndMoonNextToClock(tv);
+            if (moon != null) moon.setVisibility(View.GONE);
+            if (homeRoot != null) {
+                IosMirrorClockBox mirror = homeRoot.findViewWithTag(TAG_MIRROR_CLOCK);
+                if (mirror != null) mirror.setVisibility(View.GONE);
+            }
             try {
-                Class<?> cls = Class.forName(containerClass, false, classLoader);
-                for (Method m : cls.getDeclaredMethods()) {
-                    if ("SystemStatusIconsContainer".equals(m.getName())) {
-                        module.hook(m).intercept(chain -> {
-                            composeStatusIconsDepth.set(composeStatusIconsDepth.get() + 1);
-                            try {
-                                return chain.proceed();
-                            } finally {
-                                composeStatusIconsDepth.set(Math.max(0, composeStatusIconsDepth.get() - 1));
-                            }
-                        });
-                    }
-                }
+                Method upd = tv.getClass().getDeclaredMethod("updateClock");
+                upd.setAccessible(true);
+                upd.invoke(tv);
             } catch (Throwable ignored) {}
-        }
-
-        try {
-            Class<?> bweKt = Class.forName(
-                    "com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWithEstimateKt",
-                    false,
-                    classLoader
-            );
-            for (Method m : bweKt.getDeclaredMethods()) {
-                if (!m.getName().startsWith("BatteryWithEstimate")) continue;
-                module.hook(m).intercept(chain -> {
-                    if (isActive(prefs)) {
-                        try {
-                            Class<?>[] pTypes = m.getParameterTypes();
-                            int modIdx = findParameterIndex(pTypes, "androidx.compose.ui.Modifier");
-                            int firstBoolIdx = findNthBooleanIndex(pTypes, 0);
-                            boolean showEstimate = firstBoolIdx >= 0
-                                    && chain.getArgs().get(firstBoolIdx) instanceof Boolean b && b;
-                            if (!showEstimate && modIdx >= 0) {
-                                Object hidden = buildZeroComposeModifier(classLoader, chain.getArgs().get(modIdx));
-                                if (hidden != null) {
-                                    Object[] newArgs = chain.getArgs().toArray();
-                                    boolean wasNull = (newArgs[modIdx] == null);
-                                    newArgs[modIdx] = hidden;
-                                    if (wasNull) clearComposeDefaultBit(pTypes, newArgs, modIdx);
-                                    return chain.proceed(newArgs);
-                                }
-                            }
-                        } catch (Throwable ignored) {}
-                    }
-                    return chain.proceed();
-                });
-            }
-        } catch (Throwable ignored) {}
-
-        try {
-            Class<?> bwpKt = Class.forName(
-                    "com.android.systemui.statusbar.pipeline.battery.ui.composable.BatteryWithPercentKt",
-                    false,
-                    classLoader
-            );
-            for (Method m : bwpKt.getDeclaredMethods()) {
-                if (!m.getName().startsWith("BatteryWithPercent")) continue;
-                module.hook(m).intercept(chain -> {
-                    if (isActive(prefs)) {
-                        try {
-                            Class<?>[] pTypes = m.getParameterTypes();
-                            int modIdx = findParameterIndex(pTypes, "androidx.compose.ui.Modifier");
-                            int showPercentIdx = findNthBooleanIndex(pTypes, 0);
-                            int showEstimateIdx = findNthBooleanIndex(pTypes, 1);
-                            boolean showEstimate = showEstimateIdx >= 0
-                                    && chain.getArgs().get(showEstimateIdx) instanceof Boolean b && b;
-                            if (!showEstimate && modIdx >= 0) {
-                                Object hidden = buildZeroComposeModifier(classLoader, chain.getArgs().get(modIdx));
-                                if (hidden != null) {
-                                    Object[] newArgs = chain.getArgs().toArray();
-                                    boolean wasNull = (newArgs[modIdx] == null);
-                                    newArgs[modIdx] = hidden;
-                                    if (wasNull) clearComposeDefaultBit(pTypes, newArgs, modIdx);
-                                    if (showPercentIdx >= 0) {
-                                        newArgs[showPercentIdx] = Boolean.FALSE;
-                                        clearComposeDefaultBit(pTypes, newArgs, showPercentIdx);
-                                    }
-                                    return chain.proceed(newArgs);
-                                }
-                            }
-                        } catch (Throwable ignored) {}
-                    }
-                    return chain.proceed();
-                });
-            }
-        } catch (Throwable ignored) {}
-
-        try {
-            Class<?> ubKt = Class.forName(
-                    "com.android.systemui.statusbar.pipeline.battery.ui.composable.UnifiedBatteryKt",
-                    false,
-                    classLoader
-            );
-            for (Method m : ubKt.getDeclaredMethods()) {
-                if (!m.getName().startsWith("UnifiedBattery")) continue;
-                module.hook(m).intercept(chain -> {
-                    if (isActive(prefs) && composeStatusIconsDepth.get() > 0) {
-                        try {
-                            Class<?>[] pTypes = m.getParameterTypes();
-                            int modIdx = findParameterIndex(pTypes, "androidx.compose.ui.Modifier");
-                            if (modIdx >= 0) {
-                                Object hidden = buildZeroComposeModifier(classLoader, chain.getArgs().get(modIdx));
-                                if (hidden != null) {
-                                    Object[] newArgs = chain.getArgs().toArray();
-                                    boolean wasNull = (newArgs[modIdx] == null);
-                                    newArgs[modIdx] = hidden;
-                                    if (wasNull) clearComposeDefaultBit(pTypes, newArgs, modIdx);
-                                    return chain.proceed(newArgs);
-                                }
-                            }
-                        } catch (Throwable ignored) {}
-                    }
-                    return chain.proceed();
-                });
-            }
-        } catch (Throwable ignored) {}
-    }
-
-    private static void attachOrUpdateBatteryOnRoot(
-            View root,
-            String holderTag,
-            boolean isHome,
-            SharedPreferences prefs
-    ) {
-        if (root == null) return;
-        trackedStatusBarRoots.add(root);
-        Context ctx = root.getContext();
-        Resources res = ctx.getResources();
-
-        IosBatteryHolder holder = root.findViewWithTag(holderTag);
-        if (holder == null) {
-            holder = new IosBatteryHolder(ctx, holderTag, isHome);
-            trackedBatteryHolders.add(holder);
-        }
-
-        String composeHostIdName = isHome ? "status_bar_end_side_content" : "system_icons_container";
-        int composeHostId = res.getIdentifier(composeHostIdName, "id", SYSTEMUI_PKG);
-        ViewGroup composeHost = composeHostId != 0 ? root.findViewById(composeHostId) : null;
-        View directComposeChild = findDirectComposeChild(composeHost);
-
-        if (composeHost != null && directComposeChild != null) {
-            placeHolderAlongsideCompose(composeHost, directComposeChild, holder);
-        } else {
-            int sysIconsId = res.getIdentifier("system_icons", "id", SYSTEMUI_PKG);
-            ViewGroup sysIcons = sysIconsId != 0 ? root.findViewById(sysIconsId) : null;
-            if (sysIcons != null && holder.getParent() != sysIcons) {
-                removeFromParent(holder);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                );
-                lp.gravity = Gravity.CENTER_VERTICAL;
-                lp.setMarginStart(Math.round(4f * res.getDisplayMetrics().density));
-                sysIcons.addView(holder, lp);
-            }
-            IosBatteryHolder finalHolder = holder;
-            root.post(() -> {
-                ViewGroup ch = composeHostId != 0 ? root.findViewById(composeHostId) : null;
-                View cc = findDirectComposeChild(ch);
-                if (ch != null && cc != null) {
-                    placeHolderAlongsideCompose(ch, cc, finalHolder);
-                }
-                updateStockBatteryVisibility(root, isActive(prefs));
-            });
-        }
-
-        updateStockBatteryVisibility(root, isActive(prefs));
-        holder.refresh(prefs);
-    }
-
-    private static void placeHolderAlongsideCompose(
-            ViewGroup composeHost,
-            View composeChild,
-            IosBatteryHolder holder
-    ) {
-        float density = composeHost.getResources().getDisplayMetrics().density;
-        int gapPx = Math.round(3.5f * density);
-
-        if (composeHost instanceof LinearLayout) {
-            int composeIdx = composeHost.indexOfChild(composeChild);
-            if (holder.getParent() != composeHost || composeHost.indexOfChild(holder) != composeIdx + 1) {
-                removeFromParent(holder);
-                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT
-                );
-                lp.gravity = Gravity.CENTER_VERTICAL;
-                lp.setMarginStart(gapPx);
-                composeHost.addView(holder, Math.min(composeHost.getChildCount(), composeIdx + 1), lp);
-            }
             return;
         }
 
-        if (composeHost instanceof FrameLayout) {
-            if (holder.getParent() != composeHost) {
-                removeFromParent(holder);
-                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        ViewGroup.LayoutParams.WRAP_CONTENT,
-                        Gravity.END | Gravity.CENTER_VERTICAL
-                );
-                composeHost.addView(holder, lp);
+        float sizeSp = prefs.getFloat(TransiOSPrefs.KEY_SB_CLOCK_SIZE, 15f);
+        boolean bold = prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_BOLD, true);
+        boolean bluePill = prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_PILL, false);
+        String clockPos = prefs.getString(TransiOSPrefs.KEY_SB_CLOCK_POS, "left");
+        int cutoutMarginPx = Math.round(prefs.getInt(TransiOSPrefs.KEY_SB_CUTOUT_MARGIN, 8) * density);
+
+        Typeface tf = bold
+                ? Typeface.create(Typeface.SANS_SERIF, 600, false)
+                : Typeface.create(Typeface.SANS_SERIF, 400, false);
+
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        tv.setTypeface(tf);
+        tv.setLetterSpacing(-0.02f);
+        String formattedTime = formatIosClockText(tv.getContext(), prefs);
+        tv.setText(formattedTime);
+
+        applyPillOrNaturalStyle(tv, bluePill, density, lastClockNaturalTint);
+
+        if (tv.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mlp) {
+            int desiredEnd = dndActive ? Math.round(3.5f * density) : cutoutMarginPx;
+            if (mlp.getMarginEnd() != desiredEnd) {
+                mlp.setMarginEnd(desiredEnd);
+                tv.setLayoutParams(mlp);
             }
-            View.OnLayoutChangeListener old = composeMarginListeners.remove(holder);
-            if (old != null) holder.removeOnLayoutChangeListener(old);
-            View.OnLayoutChangeListener listener = (v, l, t, r, b, ol, ot, or, ob) -> {
-                if (composeChild.getLayoutParams() instanceof ViewGroup.MarginLayoutParams mlp) {
-                    int needed = (v.getVisibility() == View.VISIBLE) ? (v.getWidth() + gapPx) : 0;
-                    if (mlp.getMarginEnd() != needed) {
-                        mlp.setMarginEnd(needed);
-                        composeChild.setLayoutParams(mlp);
-                    }
+        }
+
+        boolean useLeft = !"center".equals(clockPos) && !"right".equals(clockPos);
+        tv.setAlpha(useLeft ? 1f : 0f);
+
+        IosDndMoonView startMoon = ensureDndMoonNextToClock(tv);
+        if (startMoon != null) {
+            startMoon.setTintColor(lastClockNaturalTint);
+            startMoon.setVisibility((useLeft && dndActive) ? View.VISIBLE : View.GONE);
+            if (startMoon.getLayoutParams() instanceof ViewGroup.MarginLayoutParams moonLp) {
+                if (moonLp.getMarginEnd() != cutoutMarginPx) {
+                    moonLp.setMarginEnd(cutoutMarginPx);
+                    startMoon.setLayoutParams(moonLp);
                 }
-            };
-            composeMarginListeners.put(holder, listener);
-            holder.addOnLayoutChangeListener(listener);
+            }
+        }
+
+        if (homeRoot instanceof ViewGroup rootGroup) {
+            updateMirrorClock(rootGroup, clockPos, formattedTime, sizeSp, tf, bluePill, density);
         }
     }
 
-    private static View findDirectComposeChild(ViewGroup group) {
-        if (group == null) return null;
-        for (int i = group.getChildCount() - 1; i >= 0; i--) {
-            View child = group.getChildAt(i);
-            if (child != null && "ComposeView".equals(child.getClass().getSimpleName())) {
-                return child;
+    private static void applyPillOrNaturalStyle(TextView tv, boolean bluePill, float density, int naturalTint) {
+        if (bluePill) {
+            GradientDrawable pill = new GradientDrawable();
+            pill.setColor(Color.parseColor("#0A84FF"));
+            pill.setCornerRadius(999f);
+            tv.setBackground(pill);
+            tv.setTextColor(Color.WHITE);
+            int padH = Math.round(8f * density);
+            int padV = Math.round(2f * density);
+            tv.setPaddingRelative(padH, padV, padH, padV);
+        } else {
+            if (tv.getBackground() instanceof GradientDrawable) {
+                tv.setBackground(null);
+                tv.setPaddingRelative(0, 0, 0, 0);
+            }
+            tv.setTextColor(naturalTint);
+        }
+    }
+
+    private static IosDndMoonView findDndMoonNextToClock(TextView tv) {
+        if (tv.getParent() instanceof ViewGroup parent) {
+            return parent.findViewWithTag(TAG_DND_MOON);
+        }
+        return null;
+    }
+
+    private static IosDndMoonView ensureDndMoonNextToClock(TextView tv) {
+        if (!(tv.getParent() instanceof ViewGroup parent)) return null;
+        IosDndMoonView moon = parent.findViewWithTag(TAG_DND_MOON);
+        if (moon == null) {
+            moon = new IosDndMoonView(tv.getContext(), TAG_DND_MOON);
+            trackedMoonViews.add(moon);
+            int clockIdx = parent.indexOfChild(tv);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                    moon.drawable.getIntrinsicWidth(),
+                    moon.drawable.getIntrinsicHeight()
+            );
+            lp.gravity = Gravity.CENTER_VERTICAL;
+            lp.setMarginStart(Math.round(2.5f * tv.getResources().getDisplayMetrics().density));
+            parent.addView(moon, Math.min(parent.getChildCount(), clockIdx + 1), lp);
+        }
+        return moon;
+    }
+
+    private static void updateMirrorClock(
+            ViewGroup homeRoot,
+            String clockPos,
+            String formattedTime,
+            float sizeSp,
+            Typeface tf,
+            boolean bluePill,
+            float density
+    ) {
+        boolean showMirror = "center".equals(clockPos) || "right".equals(clockPos);
+        IosMirrorClockBox box = homeRoot.findViewWithTag(TAG_MIRROR_CLOCK);
+        if (!showMirror) {
+            if (box != null) box.setVisibility(View.GONE);
+            return;
+        }
+        if (box == null) {
+            box = new IosMirrorClockBox(homeRoot.getContext());
+            trackedMirrorClocks.add(box);
+        }
+
+        box.clockText.setTextSize(TypedValue.COMPLEX_UNIT_SP, sizeSp);
+        box.clockText.setTypeface(tf);
+        box.clockText.setLetterSpacing(-0.02f);
+        box.clockText.setText(formattedTime);
+        applyPillOrNaturalStyle(box.clockText, bluePill, density, lastClockNaturalTint);
+        box.moonView.setTintColor(lastClockNaturalTint);
+        box.moonView.setVisibility(dndActive ? View.VISIBLE : View.GONE);
+        box.setVisibility(View.VISIBLE);
+
+        if ("center".equals(clockPos)) {
+            if (box.getParent() != homeRoot) {
+                removeFromParent(box);
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.CENTER
+                );
+                homeRoot.addView(box, lp);
+            }
+        } else {
+            HostPair pair = resolveHosts(homeRoot, true);
+            ViewGroup endHost = pair.endSideHost;
+            if (endHost != null && box.getParent() != endHost) {
+                removeFromParent(box);
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                lp.gravity = Gravity.CENTER_VERTICAL;
+                lp.setMarginStart(Math.round(5f * density));
+                endHost.addView(box, lp);
+            }
+        }
+    }
+
+    private static void updateMoonAndMirrorTint(int naturalTint, SharedPreferences prefs) {
+        boolean bluePill = isActive(prefs) && prefs.getBoolean(TransiOSPrefs.KEY_SB_CLOCK_PILL, false);
+        synchronized (trackedMoonViews) {
+            for (IosDndMoonView m : trackedMoonViews) {
+                if (m != null) m.setTintColor(naturalTint);
+            }
+        }
+        synchronized (trackedMirrorClocks) {
+            for (IosMirrorClockBox box : trackedMirrorClocks) {
+                if (box != null) {
+                    float density = box.getResources().getDisplayMetrics().density;
+                    applyPillOrNaturalStyle(box.clockText, bluePill, density, naturalTint);
+                    box.moonView.setTintColor(naturalTint);
+                }
+            }
+        }
+    }
+
+    private static void applyBarInsets(View root, SharedPreferences prefs) {
+        View target = findHorizontalContentsRow(root);
+        if (target == null) target = root;
+
+        int[] orig = savedBarPaddings.get(target);
+        if (orig == null) {
+            orig = new int[]{
+                    target.getPaddingStart(),
+                    target.getPaddingTop(),
+                    target.getPaddingEnd(),
+                    target.getPaddingBottom()
+            };
+            savedBarPaddings.put(target, orig);
+        }
+
+        if (!isActive(prefs)) {
+            target.setPaddingRelative(orig[0], orig[1], orig[2], orig[3]);
+            return;
+        }
+
+        float density = root.getResources().getDisplayMetrics().density;
+        int padStart = Math.round(prefs.getInt(TransiOSPrefs.KEY_SB_PAD_START, 14) * density);
+        int padEnd = Math.round(prefs.getInt(TransiOSPrefs.KEY_SB_PAD_END, 14) * density);
+        int safeMargin = Math.round(prefs.getInt(TransiOSPrefs.KEY_SB_CUTOUT_MARGIN, 8) * density);
+        String cutoutMode = prefs.getString(TransiOSPrefs.KEY_SB_CUTOUT_POS, "auto");
+
+        int extraStart = 0;
+        int extraEnd = 0;
+        if ("left".equals(cutoutMode)) {
+            extraStart = safeMargin;
+        } else if ("right".equals(cutoutMode)) {
+            extraEnd = safeMargin;
+        } else if ("auto".equals(cutoutMode)) {
+            WindowInsets insets = root.getRootWindowInsets();
+            if (insets != null && insets.getDisplayCutout() != null) {
+                DisplayCutout cutout = insets.getDisplayCutout();
+                if (cutout.getSafeInsetLeft() > 0) extraStart = safeMargin;
+                if (cutout.getSafeInsetRight() > 0) extraEnd = safeMargin;
+            }
+        }
+
+        target.setPaddingRelative(
+                padStart + extraStart,
+                orig[1],
+                padEnd + extraEnd,
+                orig[3]
+        );
+    }
+
+    private static View findHorizontalContentsRow(View root) {
+        if (!(root instanceof ViewGroup vg)) return null;
+        for (int i = 0; i < vg.getChildCount(); i++) {
+            View c = vg.getChildAt(i);
+            if (c instanceof LinearLayout ll
+                    && ll.getOrientation() == LinearLayout.HORIZONTAL
+                    && ll.getChildCount() >= 2) {
+                return ll;
             }
         }
         return null;
     }
 
-    private static void updateStockBatteryVisibility(View root, boolean hideStock) {
-        try {
-            Resources res = root.getResources();
-            int vis = hideStock ? View.GONE : View.VISIBLE;
+    private static final class HostPair {
+        final ViewGroup endSideHost;
+        final ViewGroup systemIcons;
 
-            int batId = res.getIdentifier("battery", "id", SYSTEMUI_PKG);
-            if (batId != 0) {
-                View bat = root.findViewById(batId);
-                if (bat != null) bat.setVisibility(vis);
+        HostPair(ViewGroup endSideHost, ViewGroup systemIcons) {
+            this.endSideHost = endSideHost;
+            this.systemIcons = systemIcons;
+        }
+    }
+
+    private static HostPair resolveHosts(View root, boolean isHome) {
+        View statusIconContainer = findDescendantByClassName(root, STATUS_ICON_CONTAINER_CLASS);
+        if (statusIconContainer != null) {
+            ViewGroup sysIcons = (statusIconContainer.getParent() instanceof ViewGroup vg1) ? vg1 : null;
+            ViewGroup endHost = sysIcons;
+            if (sysIcons != null && sysIcons.getParent() instanceof ViewGroup vg2 && vg2 != root) {
+                endHost = vg2;
             }
+            return new HostPair(endHost, sysIcons);
+        }
 
-            int batCompId = res.getIdentifier("battery_composable_view", "id", SYSTEMUI_PKG);
-            if (batCompId != 0) {
-                View batComp = root.findViewById(batCompId);
-                if (batComp != null) batComp.setVisibility(vis);
-            }
+        Resources res = root.getResources();
+        String pkg = root.getContext().getPackageName();
+        String hostName = isHome ? "status_bar_end_side_content" : "system_icons_container";
+        int hostId = findId(res, hostName, pkg);
+        int sysId = findId(res, "system_icons", pkg);
+        ViewGroup hostVg = (hostId != 0 && root.findViewById(hostId) instanceof ViewGroup h) ? h : null;
+        ViewGroup sysVg = (sysId != 0 && root.findViewById(sysId) instanceof ViewGroup s) ? s : null;
+        if (hostVg != null || sysVg != null) {
+            return new HostPair(hostVg != null ? hostVg : sysVg, sysVg);
+        }
 
-            int sysIconsId = res.getIdentifier("system_icons", "id", SYSTEMUI_PKG);
-            ViewGroup sysIcons = sysIconsId != 0 ? root.findViewById(sysIconsId) : null;
-            if (sysIcons != null) {
-                for (int i = sysIcons.getChildCount() - 1; i >= 0; i--) {
-                    View c = sysIcons.getChildAt(i);
-                    if (c != null && "ComposeView".equals(c.getClass().getSimpleName())) {
-                        c.setVisibility(vis);
-                        break;
+        if (isHome) {
+            View contents = findHorizontalContentsRow(root);
+            if (contents instanceof ViewGroup row && row.getChildCount() >= 2) {
+                View lastHalf = row.getChildAt(row.getChildCount() - 1);
+                if (lastHalf instanceof ViewGroup endContainer && endContainer.getChildCount() > 0) {
+                    View inner = endContainer.getChildAt(0);
+                    if (inner instanceof ViewGroup endContent) {
+                        return new HostPair(endContent, null);
                     }
+                    return new HostPair(endContainer, null);
+                }
+            }
+        }
+        return new HostPair(null, null);
+    }
+
+    private static int findId(Resources res, String name, String runtimePkg) {
+        int id = res.getIdentifier(name, "id", SYSTEMUI_PKG);
+        if (id == 0 && runtimePkg != null && !SYSTEMUI_PKG.equals(runtimePkg)) {
+            id = res.getIdentifier(name, "id", runtimePkg);
+        }
+        return id;
+    }
+
+    private static void attachOrUpdateClusterOnRoot(
+            View root,
+            String clusterTag,
+            boolean isHome,
+            SharedPreferences prefs
+    ) {
+        if (root == null) return;
+        HostPair hosts = resolveHosts(root, isHome);
+        ViewGroup endHost = hosts.endSideHost;
+        if (endHost == null) {
+            logWarn("Unable to locate endSideHost on " + root.getClass().getSimpleName());
+            return;
+        }
+
+        IosStatusClusterView cluster = root.findViewWithTag(clusterTag);
+        if (cluster == null) {
+            cluster = new IosStatusClusterView(root.getContext(), clusterTag, isHome);
+            trackedClusters.add(cluster);
+        }
+
+        if (cluster.getParent() != endHost) {
+            removeFromParent(cluster);
+            if (endHost instanceof LinearLayout) {
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                );
+                lp.gravity = Gravity.CENTER_VERTICAL | Gravity.END;
+                endHost.addView(cluster, lp);
+            } else if (endHost instanceof FrameLayout) {
+                FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        Gravity.END | Gravity.CENTER_VERTICAL
+                );
+                endHost.addView(cluster, lp);
+            } else {
+                endHost.addView(cluster, new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT
+                ));
+            }
+        }
+
+        installHostVisibilityGuard(endHost, hosts.systemIcons, root, isHome);
+
+        boolean active = isActive(prefs);
+        int hiddenCount = applyStockIconsVisibility(endHost, hosts.systemIcons, active);
+        cluster.refresh(prefs);
+
+        if (isHome && !loggedHomeAttach) {
+            loggedHomeAttach = true;
+            logInfo("Attached iOS cluster to Home endHost=" + endHost.getClass().getSimpleName()
+                    + ", hiddenStockViews=" + hiddenCount);
+        } else if (!isHome && !loggedKeyguardAttach) {
+            loggedKeyguardAttach = true;
+            logInfo("Attached iOS cluster to Keyguard endHost=" + endHost.getClass().getSimpleName()
+                    + ", hiddenStockViews=" + hiddenCount);
+        }
+    }
+
+    private static void installHostVisibilityGuard(
+            ViewGroup endHost,
+            ViewGroup systemIcons,
+            View root,
+            boolean isHome
+    ) {
+        if (endHost == null || !guardedHosts.add(endHost)) return;
+
+        endHost.setOnHierarchyChangeListener(new ViewGroup.OnHierarchyChangeListener() {
+            @Override
+            public void onChildViewAdded(View parent, View child) {
+                SharedPreferences prefs = activePrefs;
+                if (prefs != null && isActive(prefs) && isStockIconView(child, systemIcons)) {
+                    hideStockView(child);
+                }
+            }
+
+            @Override
+            public void onChildViewRemoved(View parent, View child) {}
+        });
+
+        ViewTreeObserver.OnGlobalLayoutListener layoutGuard = () -> {
+            if (layoutGuardRunning) return;
+            SharedPreferences prefs = activePrefs;
+            if (prefs == null || !isActive(prefs)) return;
+            layoutGuardRunning = true;
+            try {
+                HostPair current = resolveHosts(root, isHome);
+                applyStockIconsVisibility(endHost, current.systemIcons != null ? current.systemIcons : systemIcons, true);
+            } finally {
+                layoutGuardRunning = false;
+            }
+        };
+        endHost.getViewTreeObserver().addOnGlobalLayoutListener(layoutGuard);
+    }
+
+    private static int applyStockIconsVisibility(ViewGroup endHost, ViewGroup systemIcons, boolean hide) {
+        if (endHost == null) return 0;
+        int affected = 0;
+
+        if (systemIcons != null) {
+            if (hide) {
+                if (hideStockView(systemIcons)) affected++;
+            } else {
+                restoreStockView(systemIcons);
+            }
+            for (int i = 0; i < systemIcons.getChildCount(); i++) {
+                View sub = systemIcons.getChildAt(i);
+                if (isStockIconView(sub, systemIcons)) {
+                    if (hide) {
+                        if (hideStockView(sub)) affected++;
+                    } else {
+                        restoreStockView(sub);
+                    }
+                }
+            }
+        }
+
+        for (int i = 0; i < endHost.getChildCount(); i++) {
+            View child = endHost.getChildAt(i);
+            if (isStockIconView(child, systemIcons)) {
+                if (hide) {
+                    if (hideStockView(child)) affected++;
+                } else {
+                    restoreStockView(child);
+                }
+            }
+        }
+        return affected;
+    }
+
+    private static boolean isStockIconView(View view, ViewGroup systemIcons) {
+        if (view == null) return false;
+        if (view instanceof IosStatusClusterView || view instanceof IosMirrorClockBox || view instanceof IosDndMoonView) {
+            return false;
+        }
+        Object tag = view.getTag();
+        if (TAG_HOME_CLUSTER.equals(tag) || TAG_KEYGUARD_CLUSTER.equals(tag) || TAG_MIRROR_CLOCK.equals(tag)) {
+            return false;
+        }
+        if (view == systemIcons) return true;
+        if (isInstanceOfClassName(view, STATUS_ICON_CONTAINER_CLASS)) return true;
+        if (isInstanceOfClassName(view, BATTERY_METER_VIEW_CLASS)) return true;
+        if (isComposeView(view)) return true;
+        return findDescendantByClassName(view, STATUS_ICON_CONTAINER_CLASS) != null
+                || findDescendantByClassName(view, BATTERY_METER_VIEW_CLASS) != null;
+    }
+
+    private static boolean isComposeView(View view) {
+        Class<?> cur = view.getClass();
+        while (cur != null && cur != View.class && cur != Object.class) {
+            String name = cur.getName();
+            if (name.endsWith(".ComposeView") || name.endsWith(".AbstractComposeView")) {
+                return true;
+            }
+            cur = cur.getSuperclass();
+        }
+        return false;
+    }
+
+    private static boolean hideStockView(View view) {
+        if (!savedStockVisibilities.containsKey(view)) {
+            savedStockVisibilities.put(view, view.getVisibility());
+        }
+        if (view.getVisibility() != View.GONE) {
+            view.setVisibility(View.GONE);
+            return true;
+        }
+        return false;
+    }
+
+    private static void restoreStockView(View view) {
+        Integer orig = savedStockVisibilities.remove(view);
+        if (orig != null) {
+            view.setVisibility(orig);
+        } else if (view.getVisibility() == View.GONE) {
+            view.setVisibility(View.VISIBLE);
+        }
+    }
+
+    private static void ensureSystemStateMonitorsRegistered(Context context) {
+        if (monitorsRegistered || context == null) return;
+        synchronized (StatusBarHook.class) {
+            if (monitorsRegistered) return;
+            Context appCtx = context.getApplicationContext();
+            if (appCtx == null) appCtx = context;
+            monitorsRegistered = true;
+
+            registerBatteryAndSystemBroadcasts(appCtx);
+            registerConnectivityMonitors(appCtx);
+            registerTelephonyMonitors(appCtx);
+        }
+    }
+
+    private static void registerBatteryAndSystemBroadcasts(Context appCtx) {
+        try {
+            PowerManager pm = appCtx.getSystemService(PowerManager.class);
+            if (pm != null) {
+                batteryPowerSave = pm.isPowerSaveMode();
+            }
+        } catch (Throwable ignored) {}
+
+        try {
+            airplaneMode = Settings.Global.getInt(
+                    appCtx.getContentResolver(),
+                    Settings.Global.AIRPLANE_MODE_ON,
+                    0
+            ) != 0;
+            appCtx.getContentResolver().registerContentObserver(
+                    Settings.Global.getUriFor(Settings.Global.AIRPLANE_MODE_ON),
+                    false,
+                    new ContentObserver(MAIN_HANDLER) {
+                        @Override
+                        public void onChange(boolean selfChange) {
+                            airplaneMode = Settings.Global.getInt(
+                                    appCtx.getContentResolver(),
+                                    Settings.Global.AIRPLANE_MODE_ON,
+                                    0
+                            ) != 0;
+                            notifyClusterStateChanged();
+                        }
+                    }
+            );
+        } catch (Throwable ignored) {}
+
+        try {
+            NotificationManager nm = appCtx.getSystemService(NotificationManager.class);
+            if (nm != null) {
+                dndActive = isDndFilterActive(nm.getCurrentInterruptionFilter());
+            }
+        } catch (Throwable ignored) {}
+
+        try {
+            IntentFilter filter = new IntentFilter();
+            filter.addAction(Intent.ACTION_BATTERY_CHANGED);
+            filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
+            filter.addAction(Intent.ACTION_AIRPLANE_MODE_CHANGED);
+            filter.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
+            filter.addAction(WifiManager.RSSI_CHANGED_ACTION);
+            filter.addAction(WifiManager.NETWORK_STATE_CHANGED_ACTION);
+            filter.addAction(SubscriptionManager.ACTION_DEFAULT_SUBSCRIPTION_CHANGED);
+            filter.addAction("android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED");
+            filter.addAction("android.intent.action.ACTION_DEFAULT_VOICE_SUBSCRIPTION_CHANGED");
+
+            BroadcastReceiver receiver = new BroadcastReceiver() {
+                @Override
+                public void onReceive(Context ctx, Intent intent) {
+                    if (intent == null || intent.getAction() == null) return;
+                    String act = intent.getAction();
+                    switch (act) {
+                        case Intent.ACTION_BATTERY_CHANGED -> {
+                            readBatteryIntent(intent);
+                            MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                        }
+                        case PowerManager.ACTION_POWER_SAVE_MODE_CHANGED -> {
+                            PowerManager p = appCtx.getSystemService(PowerManager.class);
+                            if (p != null) batteryPowerSave = p.isPowerSaveMode();
+                            MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                        }
+                        case Intent.ACTION_AIRPLANE_MODE_CHANGED -> {
+                            airplaneMode = Settings.Global.getInt(
+                                    appCtx.getContentResolver(),
+                                    Settings.Global.AIRPLANE_MODE_ON,
+                                    0
+                            ) != 0;
+                            MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                        }
+                        case NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
+                            NotificationManager n = appCtx.getSystemService(NotificationManager.class);
+                            if (n != null) {
+                                dndActive = isDndFilterActive(n.getCurrentInterruptionFilter());
+                                MAIN_HANDLER.post(() -> notifyDndStateChanged(activePrefs));
+                            }
+                        }
+                        case WifiManager.RSSI_CHANGED_ACTION -> {
+                            int rssi = intent.getIntExtra(WifiManager.EXTRA_NEW_RSSI, -55);
+                            wifiSignalLevel = rssiToIosWifiBars(appCtx, rssi);
+                            MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                        }
+                        case WifiManager.NETWORK_STATE_CHANGED_ACTION -> {
+                            refreshWifiSnapshot(appCtx);
+                            MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                        }
+                        case SubscriptionManager.ACTION_DEFAULT_SUBSCRIPTION_CHANGED,
+                             "android.intent.action.ACTION_DEFAULT_DATA_SUBSCRIPTION_CHANGED",
+                             "android.intent.action.ACTION_DEFAULT_VOICE_SUBSCRIPTION_CHANGED" ->
+                                MAIN_HANDLER.post(() -> bindActiveSubscriptionTelephony(appCtx));
+                    }
+                }
+            };
+
+            Intent sticky = appCtx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);
+            if (sticky != null) {
+                readBatteryIntent(sticky);
+            }
+        } catch (Throwable t) {
+            logWarn("System broadcast registration warning: " + t.getMessage());
+        }
+    }
+
+    private static boolean isDndFilterActive(int filter) {
+        return filter != NotificationManager.INTERRUPTION_FILTER_ALL
+                && filter != NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
+    }
+
+    private static void registerConnectivityMonitors(Context appCtx) {
+        refreshWifiSnapshot(appCtx);
+        try {
+            ConnectivityManager cm = appCtx.getSystemService(ConnectivityManager.class);
+            if (cm == null) return;
+
+            NetworkRequest wifiRequest = new NetworkRequest.Builder()
+                    .addTransportType(NetworkCapabilities.TRANSPORT_WIFI)
+                    .build();
+
+            ConnectivityManager.NetworkCallback wifiCallback = createWifiNetworkCallback(appCtx);
+            try {
+                cm.registerNetworkCallback(wifiRequest, wifiCallback);
+            } catch (Throwable ignored) {}
+
+            cm.registerDefaultNetworkCallback(new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities caps) {
+                    boolean hasWifi = caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI);
+                    boolean hasCell = caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+                    mobileDataConnected = hasCell && !hasWifi;
+                    if (hasWifi) {
+                        activeWifiNetworks.add(network);
+                        wifiConnected = true;
+                        updateWifiLevelFromCaps(appCtx, caps);
+                    }
+                    MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                }
+
+                @Override
+                public void onLost(@NonNull Network network) {
+                    activeWifiNetworks.remove(network);
+                    refreshWifiSnapshot(appCtx);
+                    MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                }
+            });
+        } catch (Throwable t) {
+            logWarn("Connectivity monitor warning: " + t.getMessage());
+        }
+    }
+
+    private static ConnectivityManager.NetworkCallback createWifiNetworkCallback(Context appCtx) {
+        try {
+            return new ConnectivityManager.NetworkCallback(
+                    ConnectivityManager.NetworkCallback.FLAG_INCLUDE_LOCATION_INFO
+            ) {
+                @Override
+                public void onAvailable(@NonNull Network network) {
+                    activeWifiNetworks.add(network);
+                    wifiConnected = true;
+                    refreshWifiSnapshot(appCtx);
+                    MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                }
+
+                @Override
+                public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities caps) {
+                    activeWifiNetworks.add(network);
+                    wifiConnected = true;
+                    updateWifiLevelFromCaps(appCtx, caps);
+                    MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                }
+
+                @Override
+                public void onLost(@NonNull Network network) {
+                    activeWifiNetworks.remove(network);
+                    wifiConnected = !activeWifiNetworks.isEmpty();
+                    if (!wifiConnected) {
+                        refreshWifiSnapshot(appCtx);
+                    }
+                    MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                }
+            };
+        } catch (Throwable ignored) {
+            return new ConnectivityManager.NetworkCallback() {
+                @Override
+                public void onAvailable(@NonNull Network network) {
+                    activeWifiNetworks.add(network);
+                    wifiConnected = true;
+                    refreshWifiSnapshot(appCtx);
+                    MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                }
+
+                @Override
+                public void onCapabilitiesChanged(@NonNull Network network, @NonNull NetworkCapabilities caps) {
+                    activeWifiNetworks.add(network);
+                    wifiConnected = true;
+                    updateWifiLevelFromCaps(appCtx, caps);
+                    MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                }
+
+                @Override
+                public void onLost(@NonNull Network network) {
+                    activeWifiNetworks.remove(network);
+                    wifiConnected = !activeWifiNetworks.isEmpty();
+                    MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+                }
+            };
+        }
+    }
+
+    @SuppressWarnings("deprecation")
+    private static void refreshWifiSnapshot(Context appCtx) {
+        try {
+            ConnectivityManager cm = appCtx.getSystemService(ConnectivityManager.class);
+            if (cm != null) {
+                Network active = cm.getActiveNetwork();
+                NetworkCapabilities caps = active != null ? cm.getNetworkCapabilities(active) : null;
+                if (caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI)) {
+                    wifiConnected = true;
+                    updateWifiLevelFromCaps(appCtx, caps);
+                    return;
+                }
+                mobileDataConnected = caps != null && caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR);
+            }
+            if (activeWifiNetworks.isEmpty()) {
+                wifiConnected = false;
+            }
+            WifiManager wm = appCtx.getSystemService(WifiManager.class);
+            if (wm != null && wm.isWifiEnabled()) {
+                WifiInfo info = wm.getConnectionInfo();
+                if (info != null && info.getNetworkId() != -1 && info.getRssi() > -127) {
+                    wifiConnected = true;
+                    wifiSignalLevel = rssiToIosWifiBars(appCtx, info.getRssi());
                 }
             }
         } catch (Throwable ignored) {}
     }
 
-    private static void ensureBatteryReceiverRegistered(Context context) {
-        if (batteryReceiverRegistered || context == null) return;
-        synchronized (StatusBarHook.class) {
-            if (batteryReceiverRegistered) return;
-            try {
-                Context appCtx = context.getApplicationContext();
-                if (appCtx == null) appCtx = context;
-
-                PowerManager pm = (PowerManager) appCtx.getSystemService(Context.POWER_SERVICE);
-                if (pm != null) {
-                    batteryPowerSave = pm.isPowerSaveMode();
-                }
-
-                IntentFilter filter = new IntentFilter();
-                filter.addAction(Intent.ACTION_BATTERY_CHANGED);
-                filter.addAction(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED);
-
-                Context finalAppCtx = appCtx;
-                BroadcastReceiver receiver = new BroadcastReceiver() {
-                    @Override
-                    public void onReceive(Context ctx, Intent intent) {
-                        if (intent == null) return;
-                        String act = intent.getAction();
-                        if (Intent.ACTION_BATTERY_CHANGED.equals(act)) {
-                            readBatteryIntent(intent);
-                        } else if (PowerManager.ACTION_POWER_SAVE_MODE_CHANGED.equals(act)) {
-                            PowerManager p = (PowerManager) finalAppCtx.getSystemService(Context.POWER_SERVICE);
-                            if (p != null) batteryPowerSave = p.isPowerSaveMode();
-                        }
-                        MAIN_HANDLER.post(StatusBarHook::notifyBatteryStateChanged);
+    @SuppressWarnings("deprecation")
+    private static void updateWifiLevelFromCaps(Context appCtx, NetworkCapabilities caps) {
+        int rssi = caps.getSignalStrength();
+        if (rssi == NetworkCapabilities.SIGNAL_STRENGTH_UNSPECIFIED || rssi <= -127 || rssi >= 0) {
+            if (caps.getTransportInfo() instanceof WifiInfo wi && wi.getRssi() > -127) {
+                rssi = wi.getRssi();
+            } else {
+                try {
+                    WifiManager wm = appCtx.getSystemService(WifiManager.class);
+                    if (wm != null && wm.getConnectionInfo() != null) {
+                        rssi = wm.getConnectionInfo().getRssi();
                     }
-                };
-                Intent sticky = appCtx.registerReceiver(receiver, filter);
-                if (sticky != null) {
-                    readBatteryIntent(sticky);
-                }
-                batteryReceiverRegistered = true;
-            } catch (Throwable ignored) {}
+                } catch (Throwable ignored) {}
+            }
         }
+        if (rssi > -127 && rssi < 0) {
+            wifiSignalLevel = rssiToIosWifiBars(appCtx, rssi);
+        }
+    }
+
+    private static int rssiToIosWifiBars(Context appCtx, int rssi) {
+        try {
+            WifiManager wm = appCtx.getSystemService(WifiManager.class);
+            if (wm != null) {
+                int max = Math.max(1, wm.getMaxSignalLevel());
+                int raw = wm.calculateSignalLevel(rssi);
+                if (raw <= 0) return 1;
+                int scaled = Math.round((raw / (float) max) * 3f);
+                return Math.max(1, Math.min(3, scaled));
+            }
+        } catch (Throwable ignored) {}
+        if (rssi >= -66) return 3;
+        if (rssi >= -80) return 2;
+        return 1;
+    }
+
+    private static void registerTelephonyMonitors(Context appCtx) {
+        bindActiveSubscriptionTelephony(appCtx);
+    }
+
+    private static void bindActiveSubscriptionTelephony(Context appCtx) {
+        try {
+            TelephonyManager baseTm = appCtx.getSystemService(TelephonyManager.class);
+            if (baseTm == null) return;
+
+            int subId = SubscriptionManager.getActiveDataSubscriptionId();
+            if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                subId = SubscriptionManager.getDefaultDataSubscriptionId();
+            }
+            if (subId == SubscriptionManager.INVALID_SUBSCRIPTION_ID) {
+                subId = SubscriptionManager.getDefaultVoiceSubscriptionId();
+            }
+
+            if (boundTelephonyManager != null && boundTelephonyCallback instanceof TelephonyCallback prevCb) {
+                if (subId == boundSubId) return;
+                try {
+                    boundTelephonyManager.unregisterTelephonyCallback(prevCb);
+                } catch (Throwable ignored) {}
+            }
+
+            TelephonyManager tm = (subId != SubscriptionManager.INVALID_SUBSCRIPTION_ID)
+                    ? baseTm.createForSubscriptionId(subId)
+                    : baseTm;
+
+            boundSubId = subId;
+            boundTelephonyManager = tm;
+            mobileMaxLevel = 4;
+
+            try {
+                SignalStrength ss = tm.getSignalStrength();
+                if (ss != null) {
+                    mobileSignalLevel = ss.getLevel();
+                }
+            } catch (Throwable ignored) {}
+
+            try {
+                mobileDataConnected = tm.getDataState() == TelephonyManager.DATA_CONNECTED;
+                String initialType = mapNetworkTypeToIosLabel(tm.getDataNetworkType(), TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE);
+                if (!initialType.isEmpty()) {
+                    mobileDataTypeLabel = initialType;
+                }
+            } catch (Throwable ignored) {}
+
+            try {
+                ServiceState st = tm.getServiceState();
+                if (st != null) {
+                    mobileInService = isServiceActive(st);
+                }
+            } catch (Throwable ignored) {}
+
+            IosTelephonyListener callback = new IosTelephonyListener();
+            boundTelephonyCallback = callback;
+            tm.registerTelephonyCallback(appCtx.getMainExecutor(), callback);
+            notifyClusterStateChanged();
+        } catch (Throwable t) {
+            logWarn("Telephony monitor warning: " + t.getMessage());
+        }
+    }
+
+    private static boolean isServiceActive(ServiceState state) {
+        if (state == null) return true;
+        int voice = state.getState();
+        if (voice == ServiceState.STATE_IN_SERVICE) return true;
+        return voice != ServiceState.STATE_POWER_OFF && mobileDataConnected;
+    }
+
+    private static final class IosTelephonyListener extends TelephonyCallback implements
+            TelephonyCallback.SignalStrengthsListener,
+            TelephonyCallback.ServiceStateListener,
+            TelephonyCallback.DisplayInfoListener,
+            TelephonyCallback.DataConnectionStateListener {
+
+        @Override
+        public void onSignalStrengthsChanged(@NonNull SignalStrength signalStrength) {
+            mobileSignalLevel = signalStrength.getLevel();
+            MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+        }
+
+        @Override
+        public void onServiceStateChanged(@NonNull ServiceState serviceState) {
+            mobileInService = isServiceActive(serviceState);
+            MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+        }
+
+        @Override
+        public void onDisplayInfoChanged(@NonNull TelephonyDisplayInfo displayInfo) {
+            mobileDataTypeLabel = mapNetworkTypeToIosLabel(
+                    displayInfo.getNetworkType(),
+                    displayInfo.getOverrideNetworkType()
+            );
+            MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+        }
+
+        @Override
+        public void onDataConnectionStateChanged(int state, int networkType) {
+            mobileDataConnected = (state == TelephonyManager.DATA_CONNECTED);
+            if (mobileDataTypeLabel.isEmpty() || !mobileDataConnected) {
+                mobileDataTypeLabel = mapNetworkTypeToIosLabel(
+                        networkType,
+                        TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NONE
+                );
+            }
+            MAIN_HANDLER.post(StatusBarHook::notifyClusterStateChanged);
+        }
+    }
+
+    private static String mapNetworkTypeToIosLabel(int networkType, int overrideType) {
+        if (overrideType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_ADVANCED) {
+            return "5G+";
+        }
+        if (overrideType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_NR_NSA) {
+            return "5G";
+        }
+        if (overrideType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_ADVANCED_PRO
+                || overrideType == TelephonyDisplayInfo.OVERRIDE_NETWORK_TYPE_LTE_CA) {
+            return "LTE";
+        }
+        return switch (networkType) {
+            case TelephonyManager.NETWORK_TYPE_NR -> "5G";
+            case TelephonyManager.NETWORK_TYPE_LTE, TelephonyManager.NETWORK_TYPE_IWLAN -> "LTE";
+            case TelephonyManager.NETWORK_TYPE_HSPAP,
+                 TelephonyManager.NETWORK_TYPE_HSPA,
+                 TelephonyManager.NETWORK_TYPE_HSDPA,
+                 TelephonyManager.NETWORK_TYPE_HSUPA,
+                 TelephonyManager.NETWORK_TYPE_UMTS,
+                 TelephonyManager.NETWORK_TYPE_TD_SCDMA,
+                 TelephonyManager.NETWORK_TYPE_EVDO_0,
+                 TelephonyManager.NETWORK_TYPE_EVDO_A,
+                 TelephonyManager.NETWORK_TYPE_EVDO_B,
+                 TelephonyManager.NETWORK_TYPE_EHRPD -> "3G";
+            case TelephonyManager.NETWORK_TYPE_EDGE -> "E";
+            case TelephonyManager.NETWORK_TYPE_GPRS,
+                 TelephonyManager.NETWORK_TYPE_1xRTT,
+                 TelephonyManager.NETWORK_TYPE_CDMA -> "G";
+            default -> "";
+        };
     }
 
     private static void readBatteryIntent(Intent intent) {
@@ -1451,125 +1489,244 @@ public final class StatusBarHook {
         if (psF != null && psF.get(controller) instanceof Boolean ps) {
             batteryPowerSave = ps;
         }
-        MAIN_HANDLER.post(() -> refreshBatteryHolders(prefs));
-    }
-
-    private static void notifyBatteryStateChanged() {
-        synchronized (trackedBatteryHolders) {
-            for (IosBatteryHolder holder : trackedBatteryHolders) {
-                if (holder != null) {
-                    holder.updateBatteryValues();
+        MAIN_HANDLER.post(() -> {
+            SharedPreferences cur = activePrefs != null ? activePrefs : prefs;
+            synchronized (trackedClusters) {
+                for (IosStatusClusterView cluster : trackedClusters) {
+                    if (cluster != null) cluster.refresh(cur);
                 }
             }
-        }
+        });
     }
 
-    private static void refreshBatteryHolders(SharedPreferences prefs) {
-        synchronized (trackedBatteryHolders) {
-            for (IosBatteryHolder holder : trackedBatteryHolders) {
-                if (holder != null) {
-                    holder.refresh(prefs);
-                }
-            }
-        }
-    }
-
-    private static void updateHomeBatteryTintFromDarkEvent(ClassLoader cl, Object tintAreas, int fallbackTint) {
-        homeStatusBarTint = fallbackTint;
-        synchronized (trackedBatteryHolders) {
-            for (IosBatteryHolder holder : trackedBatteryHolders) {
-                if (holder != null && holder.isHome) {
-                    int resolved = computeDarkDispatcherTint(cl, tintAreas, holder, fallbackTint);
-                    holder.setTintColor(resolved);
-                }
-            }
-        }
-    }
-
-    private static int computeDarkDispatcherTint(ClassLoader cl, Object areas, View target, int fallbackTint) {
-        try {
-            if (darkDispatcherGetTintMethod == null) {
-                Class<?> disp = Class.forName(DARK_ICON_DISPATCHER_CLASS, false, cl);
-                for (Method m : disp.getDeclaredMethods()) {
-                    if ("getTint".equals(m.getName()) && m.getParameterCount() == 3) {
-                        m.setAccessible(true);
-                        darkDispatcherGetTintMethod = m;
-                        break;
+    private static void notifyClusterStateChanged() {
+        SharedPreferences prefs = activePrefs;
+        synchronized (trackedClusters) {
+            for (IosStatusClusterView cluster : trackedClusters) {
+                if (cluster != null) {
+                    if (prefs != null) {
+                        cluster.refresh(prefs);
+                    } else {
+                        cluster.updateLiveValues();
                     }
                 }
             }
-            if (darkDispatcherGetTintMethod != null && areas != null) {
-                Object r = darkDispatcherGetTintMethod.invoke(null, areas, target, fallbackTint);
-                if (r instanceof Integer tint) return tint;
-            }
-        } catch (Throwable ignored) {}
-        return fallbackTint;
+        }
     }
 
-    private static void syncKeyguardBatteryTint(View kgRoot) {
-        if (kgRoot == null) return;
-        int resolvedTint = Color.WHITE;
-        try {
-            Resources res = kgRoot.getResources();
-            int carrierId = res.getIdentifier("keyguard_carrier_text", "id", SYSTEMUI_PKG);
-            if (carrierId != 0 && kgRoot.findViewById(carrierId) instanceof TextView tv) {
-                resolvedTint = tv.getCurrentTextColor();
-            }
-        } catch (Throwable ignored) {}
-
-        synchronized (trackedBatteryHolders) {
-            for (IosBatteryHolder holder : trackedBatteryHolders) {
-                if (holder != null && !holder.isHome) {
-                    holder.setTintColor(resolvedTint);
+    private static void notifyDndStateChanged(SharedPreferences prefs) {
+        if (prefs == null) return;
+        synchronized (trackedHomeClocks) {
+            for (TextView tv : trackedHomeClocks) {
+                if (tv != null) {
+                    applyClockAndMoon(tv, prefs);
                 }
             }
         }
     }
 
-    private static final class IosBatteryHolder extends LinearLayout {
+    private static void updateHomeClustersTint(Collection<?> areas, int fallbackTint) {
+        homeStatusBarTint = fallbackTint;
+        synchronized (trackedClusters) {
+            for (IosStatusClusterView cluster : trackedClusters) {
+                if (cluster != null && cluster.isHome) {
+                    int resolved = computeAreaTint(areas, cluster, fallbackTint);
+                    cluster.setTintColor(resolved);
+                }
+            }
+        }
+    }
+
+    private static int computeAreaTint(Collection<?> areas, View target, int darkModeTint) {
+        if (areas == null || areas.isEmpty()) {
+            return darkModeTint;
+        }
+        if (target == null || target.getWidth() <= 0) {
+            return darkModeTint;
+        }
+        int[] loc = new int[2];
+        target.getLocationOnScreen(loc);
+        int left = loc[0];
+        int width = target.getWidth();
+        for (Object item : areas) {
+            if (item instanceof Rect area) {
+                int intersectStart = Math.max(left, area.left);
+                int intersectEnd = Math.min(left + width, area.right);
+                int intersectAmount = Math.max(0, intersectEnd - intersectStart);
+                if (area.top <= 0 && 2 * intersectAmount > width) {
+                    return darkModeTint;
+                }
+            }
+        }
+        return Color.WHITE;
+    }
+
+    private static void syncKeyguardClusterTint(View kgRoot) {
+        if (kgRoot == null) return;
+        int resolvedTint = Color.WHITE;
+        try {
+            View carrier = findDescendantByClassName(kgRoot, CARRIER_TEXT_CLASS);
+            if (carrier instanceof TextView tv) {
+                resolvedTint = tv.getCurrentTextColor();
+            } else {
+                int id = findId(kgRoot.getResources(), "keyguard_carrier_text", kgRoot.getContext().getPackageName());
+                if (id != 0 && kgRoot.findViewById(id) instanceof TextView tv2) {
+                    resolvedTint = tv2.getCurrentTextColor();
+                }
+            }
+        } catch (Throwable ignored) {}
+
+        synchronized (trackedClusters) {
+            for (IosStatusClusterView cluster : trackedClusters) {
+                if (cluster != null && !cluster.isHome) {
+                    cluster.setTintColor(resolvedTint);
+                }
+            }
+        }
+    }
+
+    private static final class IosDndMoonView extends ImageView {
+        final IosStatusBarIcons.IosMoonDrawable drawable;
+
+        IosDndMoonView(Context context, String tag) {
+            super(context);
+            setTag(tag);
+            float density = context.getResources().getDisplayMetrics().density;
+            drawable = new IosStatusBarIcons.IosMoonDrawable(density);
+            setScaleType(ScaleType.FIT_CENTER);
+            setImageDrawable(drawable);
+        }
+
+        void setTintColor(int tint) {
+            drawable.setTint(tint);
+        }
+    }
+
+    private static final class IosMirrorClockBox extends LinearLayout {
+        final TextView clockText;
+        final IosDndMoonView moonView;
+
+        IosMirrorClockBox(Context context) {
+            super(context);
+            setTag(TAG_MIRROR_CLOCK);
+            setOrientation(HORIZONTAL);
+            setGravity(Gravity.CENTER_VERTICAL);
+            float density = context.getResources().getDisplayMetrics().density;
+
+            clockText = new TextView(context);
+            clockText.setSingleLine(true);
+            clockText.setIncludeFontPadding(false);
+            addView(clockText, new LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
+            ));
+
+            moonView = new IosDndMoonView(context, TAG_DND_MOON + "_mirror");
+            LayoutParams moonLp = new LayoutParams(
+                    moonView.drawable.getIntrinsicWidth(),
+                    moonView.drawable.getIntrinsicHeight()
+            );
+            moonLp.gravity = Gravity.CENTER_VERTICAL;
+            moonLp.setMarginStart(Math.round(3.5f * density));
+            addView(moonView, moonLp);
+        }
+    }
+
+    private static final class IosStatusClusterView extends LinearLayout {
         final boolean isHome;
-        private final TextView percentText;
-        private final ImageView iconView;
-        private final IosStatusBarIcons.IosBatteryDrawable drawable;
+        private final ImageView signalView;
+        private final IosStatusBarIcons.IosSignalDrawable signalDrawable;
+        private final ImageView wifiView;
+        private final IosStatusBarIcons.IosWifiDrawable wifiDrawable;
+        private final TextView dataTypeText;
+        private final TextView batteryPercentText;
+        private final ImageView batteryView;
+        private final IosStatusBarIcons.IosBatteryDrawable batteryDrawable;
+
         private String lastEra = "ios26";
         private String lastPercentMode = "inside";
         private int currentTint;
 
-        IosBatteryHolder(Context context, String tag, boolean isHome) {
+        IosStatusClusterView(Context context, String tag, boolean isHome) {
             super(context);
             this.isHome = isHome;
             this.currentTint = isHome ? homeStatusBarTint : Color.WHITE;
             setTag(tag);
             setOrientation(HORIZONTAL);
             setGravity(Gravity.CENTER_VERTICAL);
+            setClipChildren(false);
+            setClipToPadding(false);
 
             float density = context.getResources().getDisplayMetrics().density;
+            int iconGapPx = Math.round(5.0f * density);
 
-            percentText = new TextView(context);
-            percentText.setSingleLine(true);
-            percentText.setIncludeFontPadding(false);
-            percentText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-            percentText.setTypeface(Typeface.create(Typeface.SANS_SERIF, 600, false));
-            percentText.setLetterSpacing(-0.02f);
-            percentText.setTextColor(currentTint);
-            LayoutParams textLp = new LayoutParams(
+            signalDrawable = new IosStatusBarIcons.IosSignalDrawable(density, lastEra, mobileSignalLevel, mobileMaxLevel);
+            signalDrawable.setTint(currentTint);
+            signalView = new ImageView(context);
+            signalView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            signalView.setImageDrawable(signalDrawable);
+            LayoutParams sigLp = new LayoutParams(
+                    signalDrawable.getIntrinsicWidth(),
+                    signalDrawable.getIntrinsicHeight()
+            );
+            sigLp.gravity = Gravity.CENTER_VERTICAL;
+            addView(signalView, sigLp);
+
+            wifiDrawable = new IosStatusBarIcons.IosWifiDrawable(density, lastEra, wifiSignalLevel);
+            wifiDrawable.setTint(currentTint);
+            wifiView = new ImageView(context);
+            wifiView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            wifiView.setImageDrawable(wifiDrawable);
+            LayoutParams wifiLp = new LayoutParams(
+                    wifiDrawable.getIntrinsicWidth(),
+                    wifiDrawable.getIntrinsicHeight()
+            );
+            wifiLp.gravity = Gravity.CENTER_VERTICAL;
+            wifiLp.setMarginStart(iconGapPx);
+            addView(wifiView, wifiLp);
+
+            dataTypeText = new TextView(context);
+            dataTypeText.setSingleLine(true);
+            dataTypeText.setIncludeFontPadding(false);
+            dataTypeText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
+            dataTypeText.setTypeface(Typeface.create(Typeface.SANS_SERIF, 600, false));
+            dataTypeText.setLetterSpacing(-0.02f);
+            dataTypeText.setTextColor(currentTint);
+            dataTypeText.setVisibility(View.GONE);
+            LayoutParams dataLp = new LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT,
                     ViewGroup.LayoutParams.WRAP_CONTENT
             );
-            textLp.gravity = Gravity.CENTER_VERTICAL;
-            textLp.setMarginEnd(Math.round(3.5f * density));
-            addView(percentText, textLp);
+            dataLp.gravity = Gravity.CENTER_VERTICAL;
+            dataLp.setMarginStart(iconGapPx);
+            addView(dataTypeText, dataLp);
 
-            drawable = new IosStatusBarIcons.IosBatteryDrawable(density);
-            iconView = new ImageView(context);
-            iconView.setScaleType(ImageView.ScaleType.FIT_CENTER);
-            iconView.setImageDrawable(drawable);
-            LayoutParams iconLp = new LayoutParams(
-                    drawable.getIntrinsicWidth(),
-                    drawable.getIntrinsicHeight()
+            batteryPercentText = new TextView(context);
+            batteryPercentText.setSingleLine(true);
+            batteryPercentText.setIncludeFontPadding(false);
+            batteryPercentText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+            batteryPercentText.setTypeface(Typeface.create(Typeface.SANS_SERIF, 600, false));
+            batteryPercentText.setLetterSpacing(-0.02f);
+            batteryPercentText.setTextColor(currentTint);
+            LayoutParams pctLp = new LayoutParams(
+                    ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT
             );
-            iconLp.gravity = Gravity.CENTER_VERTICAL;
-            addView(iconView, iconLp);
+            pctLp.gravity = Gravity.CENTER_VERTICAL;
+            pctLp.setMarginStart(iconGapPx);
+            addView(batteryPercentText, pctLp);
+
+            batteryDrawable = new IosStatusBarIcons.IosBatteryDrawable(density);
+            batteryView = new ImageView(context);
+            batteryView.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            batteryView.setImageDrawable(batteryDrawable);
+            LayoutParams batLp = new LayoutParams(
+                    batteryDrawable.getIntrinsicWidth(),
+                    batteryDrawable.getIntrinsicHeight()
+            );
+            batLp.gravity = Gravity.CENTER_VERTICAL;
+            batLp.setMarginStart(iconGapPx);
+            addView(batteryView, batLp);
         }
 
         void refresh(SharedPreferences prefs) {
@@ -1579,18 +1736,58 @@ public final class StatusBarHook {
 
             lastEra = currentEra(prefs);
             lastPercentMode = currentBatteryPercentMode(prefs);
-            updateBatteryValues();
+            if (isHome && lastDarkAreas != null) {
+                setTintColor(computeAreaTint(lastDarkAreas, this, homeStatusBarTint));
+            }
+            updateLiveValues();
         }
 
-        void updateBatteryValues() {
-            boolean beside = "beside".equals(lastPercentMode);
-            percentText.setVisibility(beside ? View.VISIBLE : View.GONE);
-            if (beside) {
-                percentText.setText(batteryLevel + "%");
-                percentText.setTextColor(currentTint);
+        void updateLiveValues() {
+            float density = getResources().getDisplayMetrics().density;
+            int iconGapPx = Math.round(5.0f * density);
+            int besideGapPx = Math.round(3.5f * density);
+
+            signalDrawable.updateState(
+                    lastEra,
+                    mobileSignalLevel,
+                    mobileMaxLevel,
+                    !mobileInService,
+                    airplaneMode
+            );
+            signalDrawable.setTint(currentTint);
+            syncDrawableSize(signalView, signalDrawable.getIntrinsicWidth(), signalDrawable.getIntrinsicHeight());
+
+            if (wifiConnected) {
+                wifiDrawable.updateState(lastEra, wifiSignalLevel);
+                wifiDrawable.setTint(currentTint);
+                wifiView.setVisibility(View.VISIBLE);
+                dataTypeText.setVisibility(View.GONE);
+            } else if (!airplaneMode && mobileDataConnected && !mobileDataTypeLabel.isEmpty()) {
+                wifiView.setVisibility(View.GONE);
+                dataTypeText.setText(mobileDataTypeLabel);
+                dataTypeText.setTextColor(currentTint);
+                dataTypeText.setVisibility(View.VISIBLE);
+            } else {
+                wifiView.setVisibility(View.GONE);
+                dataTypeText.setVisibility(View.GONE);
             }
 
-            drawable.updateState(
+            boolean beside = "beside".equals(lastPercentMode);
+            batteryPercentText.setVisibility(beside ? View.VISIBLE : View.GONE);
+            if (beside) {
+                batteryPercentText.setText(batteryLevel + "%");
+                batteryPercentText.setTextColor(currentTint);
+            }
+
+            if (batteryView.getLayoutParams() instanceof LayoutParams batLp) {
+                int targetMargin = beside ? besideGapPx : iconGapPx;
+                if (batLp.getMarginStart() != targetMargin) {
+                    batLp.setMarginStart(targetMargin);
+                    batteryView.setLayoutParams(batLp);
+                }
+            }
+
+            batteryDrawable.updateState(
                     lastEra,
                     lastPercentMode,
                     batteryLevel,
@@ -1598,219 +1795,60 @@ public final class StatusBarHook {
                     batteryPowerSave,
                     currentTint
             );
+            syncDrawableSize(batteryView, batteryDrawable.getIntrinsicWidth(), batteryDrawable.getIntrinsicHeight());
+        }
 
-            ViewGroup.LayoutParams lp = iconView.getLayoutParams();
-            int targetW = drawable.getIntrinsicWidth();
-            int targetH = drawable.getIntrinsicHeight();
+        private static void syncDrawableSize(ImageView view, int targetW, int targetH) {
+            ViewGroup.LayoutParams lp = view.getLayoutParams();
             if (lp != null && (lp.width != targetW || lp.height != targetH)) {
                 lp.width = targetW;
                 lp.height = targetH;
-                iconView.setLayoutParams(lp);
+                view.setLayoutParams(lp);
             }
         }
 
         void setTintColor(int tint) {
             if (this.currentTint != tint) {
                 this.currentTint = tint;
-                percentText.setTextColor(tint);
-                drawable.setTintColor(tint);
+                signalDrawable.setTint(tint);
+                wifiDrawable.setTint(tint);
+                dataTypeText.setTextColor(tint);
+                batteryPercentText.setTextColor(tint);
+                batteryDrawable.setTintColor(tint);
             }
         }
     }
 
-    private static Canvas extractNativeCanvasFromDrawScope(ClassLoader cl, Object drawScope) {
-        if (drawScope == null) return null;
-        try {
-            Object drawContext = drawScope.getClass().getMethod("getDrawContext").invoke(drawScope);
-            if (drawContext == null) return null;
-            Object composeCanvas = drawContext.getClass().getMethod("getCanvas").invoke(drawContext);
-            if (composeCanvas == null) return null;
+    private static View findAncestorByClassName(View start, String className) {
+        if (start == null) return null;
+        ViewParent p = start.getParent();
+        while (p instanceof View v) {
+            if (isInstanceOfClassName(v, className)) return v;
+            p = v.getParent();
+        }
+        return null;
+    }
 
-            if (androidCanvasGetterMethod == null && androidCanvasInternalField == null) {
-                try {
-                    Class<?> acKt = Class.forName("androidx.compose.ui.graphics.AndroidCanvas_androidKt", false, cl);
-                    for (Method m : acKt.getDeclaredMethods()) {
-                        if ("getNativeCanvas".equals(m.getName()) && m.getParameterCount() == 1) {
-                            m.setAccessible(true);
-                            androidCanvasGetterMethod = m;
-                            break;
-                        }
-                    }
-                } catch (Throwable ignored) {}
-                if (androidCanvasGetterMethod == null) {
-                    Field f = findFieldRecursive(composeCanvas.getClass(), "internalCanvas");
-                    if (f != null) androidCanvasInternalField = f;
-                }
+    private static View findDescendantByClassName(View root, String className) {
+        if (root == null) return null;
+        if (isInstanceOfClassName(root, className)) return root;
+        if (root instanceof ViewGroup vg) {
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findDescendantByClassName(vg.getChildAt(i), className);
+                if (found != null) return found;
             }
-
-            if (androidCanvasGetterMethod != null) {
-                Object nc = androidCanvasGetterMethod.invoke(null, composeCanvas);
-                if (nc instanceof Canvas c) return c;
-            }
-            if (androidCanvasInternalField != null) {
-                Object nc = androidCanvasInternalField.get(composeCanvas);
-                if (nc instanceof Canvas c) return c;
-            }
-        } catch (Throwable ignored) {}
+        }
         return null;
     }
 
-    private static float[] extractSizeFromDrawScope(Object drawScope, Canvas fallbackCanvas) {
-        try {
-            Object drawContext = drawScope.getClass().getMethod("getDrawContext").invoke(drawScope);
-            if (drawContext != null) {
-                for (Method m : drawContext.getClass().getMethods()) {
-                    if (m.getName().startsWith("getSize") && m.getParameterCount() == 0
-                            && m.getReturnType() == long.class) {
-                        Object packedObj = m.invoke(drawContext);
-                        if (packedObj instanceof Long packed) {
-                            float w = Float.intBitsToFloat((int) (packed >>> 32));
-                            float h = Float.intBitsToFloat((int) (long) packed);
-                            if (w > 0f && h > 0f) return new float[]{w, h};
-                        }
-                    }
-                }
-            }
-        } catch (Throwable ignored) {}
-        android.graphics.Rect clip = fallbackCanvas.getClipBounds();
-        return new float[]{Math.max(1f, clip.width()), Math.max(1f, clip.height())};
-    }
-
-    private static float extractDensityFromDrawScope(Object drawScope) {
-        try {
-            Object d = drawScope.getClass().getMethod("getDensity").invoke(drawScope);
-            if (d instanceof Float f && f > 0f) return f;
-        } catch (Throwable ignored) {}
-        try {
-            return Resources.getSystem().getDisplayMetrics().density;
-        } catch (Throwable ignored) {
-            return 2.75f;
+    private static boolean isInstanceOfClassName(View view, String className) {
+        if (view == null) return false;
+        Class<?> cur = view.getClass();
+        while (cur != null && cur != Object.class) {
+            if (className.equals(cur.getName())) return true;
+            cur = cur.getSuperclass();
         }
-    }
-
-    private static int composeColorLongToArgb(ClassLoader cl, long composeColor) {
-        try {
-            if (colorKtToArgbMethod == null) {
-                Class<?> colorKt = Class.forName("androidx.compose.ui.graphics.ColorKt", false, cl);
-                for (Method m : colorKt.getDeclaredMethods()) {
-                    if (m.getName().startsWith("toArgb")
-                            && m.getParameterCount() == 1
-                            && m.getParameterTypes()[0] == long.class) {
-                        m.setAccessible(true);
-                        colorKtToArgbMethod = m;
-                        break;
-                    }
-                }
-            }
-            if (colorKtToArgbMethod != null) {
-                Object res = colorKtToArgbMethod.invoke(null, composeColor);
-                if (res instanceof Integer argb) return argb;
-            }
-        } catch (Throwable ignored) {}
-        if ((composeColor & 63L) == 0L) {
-            return (int) (composeColor >>> 32);
-        }
-        return homeStatusBarTint;
-    }
-
-    private static Object buildZeroComposeModifier(ClassLoader cl, Object originalModifier) {
-        try {
-            if (!composeModifierResolved) {
-                composeModifierResolved = true;
-                Class<?> modClass = Class.forName("androidx.compose.ui.Modifier", false, cl);
-                Class<?> compClass = Class.forName("androidx.compose.ui.Modifier$Companion", false, cl);
-                Field inst = compClass.getDeclaredField("$$INSTANCE");
-                inst.setAccessible(true);
-                composeModifierCompanion = inst.get(null);
-                composeModifierThenMethod = modClass.getMethod("then", modClass);
-
-                Class<?> sizeKt = Class.forName("androidx.compose.foundation.layout.SizeKt", false, cl);
-                for (Method m : sizeKt.getDeclaredMethods()) {
-                    if (m.getName().startsWith("size-")
-                            && m.getParameterCount() == 2
-                            && m.getParameterTypes()[0] == modClass
-                            && m.getParameterTypes()[1] == float.class) {
-                        m.setAccessible(true);
-                        composeSizeZeroMethod = m;
-                        break;
-                    }
-                }
-                try {
-                    Class<?> clipKt = Class.forName("androidx.compose.ui.draw.ClipKt", false, cl);
-                    composeClipMethod = clipKt.getDeclaredMethod("clipToBounds", modClass);
-                    composeClipMethod.setAccessible(true);
-                } catch (Throwable ignored) {}
-                try {
-                    Class<?> alphaKt = Class.forName("androidx.compose.ui.draw.AlphaKt", false, cl);
-                    composeAlphaMethod = alphaKt.getDeclaredMethod("alpha", modClass, float.class);
-                    composeAlphaMethod.setAccessible(true);
-                } catch (Throwable ignored) {}
-            }
-
-            if (composeModifierCompanion == null || composeSizeZeroMethod == null) {
-                return null;
-            }
-            Object mod = composeSizeZeroMethod.invoke(null, composeModifierCompanion, 0f);
-            if (composeClipMethod != null && mod != null) {
-                mod = composeClipMethod.invoke(null, mod);
-            }
-            if (composeAlphaMethod != null && mod != null) {
-                mod = composeAlphaMethod.invoke(null, mod, 0f);
-            }
-            if (originalModifier != null && composeModifierThenMethod != null && mod != null) {
-                mod = composeModifierThenMethod.invoke(mod, originalModifier);
-            }
-            return mod;
-        } catch (Throwable ignored) {
-            return null;
-        }
-    }
-
-    private static int findParameterIndex(Class<?>[] paramTypes, String targetClassName) {
-        for (int i = 0; i < paramTypes.length; i++) {
-            if (targetClassName.equals(paramTypes[i].getName())) return i;
-        }
-        return -1;
-    }
-
-    private static int findNthBooleanIndex(Class<?>[] paramTypes, int n) {
-        int seen = 0;
-        for (int i = 0; i < paramTypes.length; i++) {
-            if (paramTypes[i] == boolean.class || paramTypes[i] == Boolean.class) {
-                if (seen == n) return i;
-                seen++;
-            }
-        }
-        return -1;
-    }
-
-    private static void clearComposeDefaultBit(Class<?>[] paramTypes, Object[] args, int paramIndex) {
-        int composerIdx = -1;
-        for (int i = 0; i < paramTypes.length; i++) {
-            if ("androidx.compose.runtime.Composer".equals(paramTypes[i].getName())) {
-                composerIdx = i;
-                break;
-            }
-        }
-        if (composerIdx < 0) return;
-        int changedSlots = (composerIdx == 0) ? 1 : ((composerIdx + 9) / 10);
-        int defaultSlot = composerIdx + 1 + changedSlots + (paramIndex / 32);
-        if (defaultSlot < args.length && args[defaultSlot] instanceof Integer mask) {
-            args[defaultSlot] = mask & ~(1 << (paramIndex % 32));
-        }
-    }
-
-    private static Context extractContextField(Object obj) {
-        if (obj == null) return null;
-        Field f = findFieldRecursive(obj.getClass(), "context");
-        if (f == null) f = findFieldRecursive(obj.getClass(), "mContext");
-        if (f != null) {
-            try {
-                Object c = f.get(obj);
-                if (c instanceof Context ctx) return ctx;
-            } catch (Throwable ignored) {}
-        }
-        return null;
+        return false;
     }
 
     private static Field findFieldRecursive(Class<?> cls, String name) {

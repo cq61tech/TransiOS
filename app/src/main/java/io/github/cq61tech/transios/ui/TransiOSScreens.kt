@@ -1,5 +1,7 @@
 package io.github.cq61tech.transios.ui
 
+import android.app.LocaleManager
+import android.os.LocaleList
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,19 +21,31 @@ import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.rounded.AutoAwesomeMosaic
+import androidx.compose.material.icons.rounded.Check
 import androidx.compose.material.icons.rounded.CheckCircle
+import androidx.compose.material.icons.rounded.ChevronLeft
+import androidx.compose.material.icons.rounded.ChevronRight
 import androidx.compose.material.icons.rounded.ErrorOutline
+import androidx.compose.material.icons.rounded.Key
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.NotificationsActive
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Shield
+import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material.icons.rounded.WarningAmber
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
@@ -51,10 +65,12 @@ fun HomeScreen(
     config: TransiOSConfig,
     serviceState: ModuleServiceState,
     watchdogTripped: Boolean,
+    rootGranted: Boolean?,
     topPadding: Dp,
     bottomPadding: Dp,
     onUpdateConfig: ((TransiOSConfig) -> TransiOSConfig) -> Unit,
     onReenableWatchdog: () -> Unit,
+    onRecheckRoot: () -> Unit,
     onRestartSystemUI: () -> Unit
 ) {
     LazyColumn(
@@ -112,6 +128,60 @@ fun HomeScreen(
                             text = stringResource(R.string.watchdog_reenable),
                             color = Color.White,
                             fontSize = 14.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+        }
+
+        if (rootGranted == false) {
+            item {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(22.dp))
+                        .background(Color(0xFF1C120E))
+                        .border(0.9.dp, Color(0x66FF9F0A), RoundedCornerShape(22.dp))
+                        .padding(16.dp)
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = Icons.Rounded.Key,
+                            contentDescription = null,
+                            tint = IosColors.SystemOrange,
+                            modifier = Modifier.size(20.dp)
+                        )
+                        Spacer(Modifier.width(9.dp))
+                        Text(
+                            text = stringResource(R.string.root_warn_title),
+                            color = Color.White,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        text = stringResource(R.string.root_warn_desc),
+                        color = Color(0xFFD4C4B4),
+                        fontSize = 12.8.sp,
+                        lineHeight = 18.sp
+                    )
+                    Spacer(Modifier.height(12.dp))
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(13.dp))
+                            .background(Color(0x28FF9F0A))
+                            .border(0.8.dp, Color(0x66FF9F0A), RoundedCornerShape(13.dp))
+                            .clickable(onClick = onRecheckRoot)
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = stringResource(R.string.root_warn_retry),
+                            color = IosColors.SystemOrange,
+                            fontSize = 13.5.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
@@ -178,6 +248,58 @@ fun HomeScreen(
             }
         }
 
+        item {
+            GlassSectionCard {
+                IosToggleRow(
+                    title = stringResource(R.string.master_switch),
+                    subtitle = stringResource(R.string.master_switch_sub),
+                    checked = config.masterEnabled,
+                    onCheckedChange = { enabled -> onUpdateConfig { it.copy(masterEnabled = enabled) } }
+                )
+                GlassDivider()
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(15.dp))
+                        .background(Color(0x1F0A84FF))
+                        .border(0.85.dp, Color(0x550A84FF), RoundedCornerShape(15.dp))
+                        .clickable(onClick = onRestartSystemUI)
+                        .padding(horizontal = 14.dp, vertical = 12.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Box(
+                        modifier = Modifier
+                            .size(32.dp)
+                            .clip(RoundedCornerShape(9.dp))
+                            .background(IosColors.SystemBlue),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Icon(
+                            imageVector = Icons.Rounded.Refresh,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(18.dp)
+                        )
+                    }
+                    Spacer(Modifier.width(12.dp))
+                    Column(modifier = Modifier.weight(1f)) {
+                        Text(
+                            text = stringResource(R.string.restart_systemui),
+                            color = Color.White,
+                            fontSize = 14.5.sp,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                        Spacer(Modifier.height(1.dp))
+                        Text(
+                            text = stringResource(R.string.restart_systemui_sub),
+                            color = Color(0xFFB5C7DE),
+                            fontSize = 11.8.sp
+                        )
+                    }
+                }
+            }
+        }
+
         if (!config.romWarningDismissed) {
             item {
                 Column(
@@ -224,45 +346,151 @@ fun HomeScreen(
                 }
             }
         }
+    }
+}
+
+@Composable
+fun CustomizeScreen(
+    config: TransiOSConfig,
+    topPadding: Dp,
+    bottomPadding: Dp,
+    onOpenStatusBar: () -> Unit
+) {
+    LazyColumn(
+        modifier = Modifier.fillMaxSize(),
+        contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
+        verticalArrangement = Arrangement.spacedBy(14.dp)
+    ) {
+        item {
+            StatusBarLivePreview(config = config)
+        }
 
         item {
-            GlassSectionCard {
-                IosToggleRow(
-                    title = stringResource(R.string.master_switch),
-                    subtitle = stringResource(R.string.master_switch_sub),
-                    checked = config.masterEnabled,
-                    onCheckedChange = { enabled -> onUpdateConfig { it.copy(masterEnabled = enabled) } }
+            GlassSectionCard(title = stringResource(R.string.customize_active_section)) {
+                CustomizeModuleRow(
+                    icon = Icons.Rounded.SignalCellularAlt,
+                    iconBg = IosColors.SystemBlue,
+                    title = stringResource(R.string.sb_enable),
+                    subtitle = stringResource(R.string.customize_sb_sub),
+                    onClick = onOpenStatusBar
+                )
+            }
+        }
+
+        item {
+            val soonText = stringResource(R.string.customize_soon_badge)
+            GlassSectionCard(title = stringResource(R.string.customize_upcoming_section)) {
+                CustomizeModuleRow(
+                    icon = Icons.Rounded.Lock,
+                    iconBg = Color(0xFF5E5CE6),
+                    title = stringResource(R.string.customize_lockscreen_title),
+                    subtitle = stringResource(R.string.customize_lockscreen_sub),
+                    badge = soonText
                 )
                 GlassDivider()
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clickable(onClick = onRestartSystemUI)
-                        .padding(vertical = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = stringResource(R.string.restart_systemui),
-                            color = IosColors.TextPrimary,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Medium
-                        )
-                        Spacer(Modifier.height(2.dp))
-                        Text(
-                            text = stringResource(R.string.restart_systemui_sub),
-                            color = IosColors.TextSecondary,
-                            fontSize = 12.sp
-                        )
-                    }
-                    Icon(
-                        imageVector = Icons.Rounded.Refresh,
-                        contentDescription = null,
-                        tint = IosColors.SystemBlue,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
+                CustomizeModuleRow(
+                    icon = Icons.Rounded.Tune,
+                    iconBg = Color(0xFF32ADE6),
+                    title = stringResource(R.string.customize_cc_title),
+                    subtitle = stringResource(R.string.customize_cc_sub),
+                    badge = soonText
+                )
+                GlassDivider()
+                CustomizeModuleRow(
+                    icon = Icons.Rounded.NotificationsActive,
+                    iconBg = Color(0xFFBF5AF2),
+                    title = stringResource(R.string.customize_island_title),
+                    subtitle = stringResource(R.string.customize_island_sub),
+                    badge = soonText
+                )
+                GlassDivider()
+                CustomizeModuleRow(
+                    icon = Icons.Rounded.AutoAwesomeMosaic,
+                    iconBg = IosColors.SystemGreen,
+                    title = stringResource(R.string.customize_launcher_title),
+                    subtitle = stringResource(R.string.customize_launcher_sub),
+                    badge = soonText
+                )
             }
+        }
+    }
+}
+
+@Composable
+private fun CustomizeModuleRow(
+    icon: ImageVector,
+    iconBg: Color,
+    title: String,
+    subtitle: String,
+    badge: String? = null,
+    onClick: (() -> Unit)? = null
+) {
+    Row(
+        modifier = Modifier
+            .fillMaxWidth()
+            .then(
+                if (onClick != null) {
+                    Modifier.clickable(onClick = onClick)
+                } else {
+                    Modifier
+                }
+            )
+            .padding(vertical = 3.dp),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Box(
+            modifier = Modifier
+                .size(34.dp)
+                .clip(RoundedCornerShape(9.dp))
+                .background(iconBg),
+            contentAlignment = Alignment.Center
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = null,
+                tint = Color.White,
+                modifier = Modifier.size(19.dp)
+            )
+        }
+        Spacer(Modifier.width(12.dp))
+        Column(modifier = Modifier.weight(1f)) {
+            Text(
+                text = title,
+                color = if (onClick != null) IosColors.TextPrimary else Color(0xFFD1D1D6),
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Medium
+            )
+            Spacer(Modifier.height(2.dp))
+            Text(
+                text = subtitle,
+                color = IosColors.TextSecondary,
+                fontSize = 12.sp,
+                lineHeight = 16.sp
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        if (badge != null) {
+            Box(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(999.dp))
+                    .background(Color(0xFF232326))
+                    .border(0.6.dp, Color(0x22FFFFFF), RoundedCornerShape(999.dp))
+                    .padding(horizontal = 9.dp, vertical = 4.dp)
+            ) {
+                Text(
+                    text = badge,
+                    color = IosColors.TextSecondary,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+            }
+        } else {
+            Icon(
+                imageVector = Icons.Rounded.ChevronRight,
+                contentDescription = null,
+                tint = IosColors.TextTertiary,
+                modifier = Modifier.size(20.dp)
+            )
         }
     }
 }
@@ -272,6 +500,7 @@ fun StatusBarScreen(
     config: TransiOSConfig,
     topPadding: Dp,
     bottomPadding: Dp,
+    onBack: (() -> Unit)? = null,
     onUpdateConfig: ((TransiOSConfig) -> TransiOSConfig) -> Unit
 ) {
     LazyColumn(
@@ -279,6 +508,31 @@ fun StatusBarScreen(
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        if (onBack != null) {
+            item {
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(12.dp))
+                        .clickable(onClick = onBack)
+                        .padding(end = 10.dp, top = 4.dp, bottom = 4.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Icon(
+                        imageVector = Icons.Rounded.ChevronLeft,
+                        contentDescription = null,
+                        tint = IosColors.SystemBlue,
+                        modifier = Modifier.size(24.dp)
+                    )
+                    Text(
+                        text = stringResource(R.string.tab_customize),
+                        color = IosColors.SystemBlue,
+                        fontSize = 15.5.sp,
+                        fontWeight = FontWeight.Medium
+                    )
+                }
+            }
+        }
+
         item {
             StatusBarLivePreview(config = config)
         }
@@ -430,11 +684,76 @@ fun SettingsScreen(
     bottomPadding: Dp,
     onUpdateConfig: ((TransiOSConfig) -> TransiOSConfig) -> Unit
 ) {
+    val context = LocalContext.current
+    val localeManager = remember(context) {
+        context.getSystemService(LocaleManager::class.java)
+    }
+    val currentLangTag = run {
+        val appLocales = localeManager?.applicationLocales
+        if (appLocales == null || appLocales.isEmpty) {
+            ""
+        } else {
+            when (appLocales.get(0)?.language) {
+                "en" -> "en"
+                "tr" -> "tr"
+                "ru" -> "ru"
+                else -> ""
+            }
+        }
+    }
+
+    val languageOptions = listOf(
+        "" to stringResource(R.string.lang_system),
+        "en" to "English",
+        "tr" to "Türkçe",
+        "ru" to "Русский"
+    )
+
     LazyColumn(
         modifier = Modifier.fillMaxSize(),
         contentPadding = PaddingValues(start = 16.dp, end = 16.dp, top = topPadding, bottom = bottomPadding),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
+        item {
+            GlassSectionCard(title = stringResource(R.string.lang_section)) {
+                languageOptions.forEachIndexed { index, (tag, label) ->
+                    if (index > 0) {
+                        GlassDivider()
+                    }
+                    val selected = currentLangTag == tag
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clickable {
+                                localeManager?.applicationLocales = if (tag.isEmpty()) {
+                                    LocaleList.getEmptyLocaleList()
+                                } else {
+                                    LocaleList.forLanguageTags(tag)
+                                }
+                            }
+                            .padding(vertical = 3.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = label,
+                            color = IosColors.TextPrimary,
+                            fontSize = 15.sp,
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium,
+                            modifier = Modifier.weight(1f)
+                        )
+                        if (selected) {
+                            Icon(
+                                imageVector = Icons.Rounded.Check,
+                                contentDescription = null,
+                                tint = IosColors.SystemBlue,
+                                modifier = Modifier.size(20.dp)
+                            )
+                        }
+                    }
+                }
+            }
+        }
+
         item {
             GlassSectionCard(title = stringResource(R.string.dock_section)) {
                 Text(

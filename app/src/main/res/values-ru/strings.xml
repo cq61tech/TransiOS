@@ -3,6 +3,7 @@
     <string name="banner_quote">Некоторые вещи становятся прекраснее не ломаясь, а обретая новую форму.</string>
 
     <string name="tab_home">Главная</string>
+    <string name="tab_customize">Кастомизация</string>
     <string name="tab_statusbar">Статус-бар</string>
     <string name="tab_settings">Настройки</string>
 
@@ -10,6 +11,10 @@
     <string name="status_inactive">Модуль не активен в LSPosed</string>
     <string name="status_active_sub">API %1$d подключен, SystemUI готов</string>
     <string name="status_inactive_sub">Включите TransiOS и отметьте SystemUI в LSPosed</string>
+
+    <string name="root_warn_title">Предоставьте root-доступ</string>
+    <string name="root_warn_desc">Для быстрого перезапуска SystemUI требуются права суперпользователя. Выдайте root-доступ TransiOS в KernelSU, APatch или Magisk.</string>
+    <string name="root_warn_retry">Проверить root снова</string>
 
     <string name="watchdog_title">Сработала защита SystemUI</string>
     <string name="watchdog_desc">SystemUI перезапустился 5 раз подряд. TransiOS приостановил все хуки для защиты устройства.</string>
@@ -23,6 +28,22 @@
     <string name="master_switch_sub">Главный переключатель всех системных хуков</string>
     <string name="restart_systemui">Перезапустить SystemUI</string>
     <string name="restart_systemui_sub">Применить без перезагрузки (нужен root)</string>
+
+    <string name="customize_active_section">Системные модули</string>
+    <string name="customize_upcoming_section">Скоро в iOS-пакете</string>
+    <string name="customize_soon_badge">Скоро</string>
+    <string name="customize_sb_sub">Часы, иконки эпох, процент заряда и вырез</string>
+    <string name="customize_lockscreen_title">Экран блокировки</string>
+    <string name="customize_lockscreen_sub">Часы с эффектом глубины iOS, виджеты и уведомления</string>
+    <string name="customize_cc_title">Пункт управления</string>
+    <string name="customize_cc_sub">Стеклянные переключатели, яркость и громкость</string>
+    <string name="customize_island_title">Dynamic Island и баннеры</string>
+    <string name="customize_island_sub">Живые капсулы и всплывающие уведомления iOS</string>
+    <string name="customize_launcher_title">Домой и системное размытие</string>
+    <string name="customize_launcher_sub">Папки с размытием, меню недавних и физика iOS</string>
+
+    <string name="lang_section">Язык приложения</string>
+    <string name="lang_system">Системный</string>
 
     <string name="sb_enable">Статус-бар iOS</string>
     <string name="sb_enable_sub">Настройка часов, отступов, выреза и стиля иконок</string>

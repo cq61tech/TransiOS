@@ -149,36 +149,149 @@ public final class IosStatusBarIcons {
         if (width <= 0f || height <= 0f) return;
 
         Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
-        paint.setStyle(Paint.Style.FILL);
         if (colorFilter != null) {
             paint.setColorFilter(colorFilter);
         }
 
         float cx = left + width / 2f;
         float apexY = top + height * 0.91f;
-        float thickness = Math.min(
-                height * 0.165f,
-                ("ios27".equals(era) ? 1.85f : 1.60f) * density
-        );
-        float startDeg = 226f;
-        float sweepDeg = 88f;
 
-        paint.setPathEffect(new CornerPathEffect(0.35f * density));
+        if ("ios27".equals(era)) {
+            float stroke = Math.min(height * 0.18f, 1.92f * density);
+            paint.setStyle(Paint.Style.STROKE);
+            paint.setStrokeCap(Paint.Cap.ROUND);
+            paint.setStrokeWidth(stroke);
 
-        float outerR = height * 0.89f;
+            float outerR = height * 0.80f;
+            RectF outerOval = new RectF(cx - outerR, apexY - outerR, cx + outerR, apexY + outerR);
+            paint.setColor(level >= 3 ? tintColor : multiplyAlpha(tintColor, INACTIVE_ALPHA));
+            canvas.drawArc(outerOval, 229f, 82f, false, paint);
+
+            float midR = height * 0.50f;
+            RectF midOval = new RectF(cx - midR, apexY - midR, cx + midR, apexY + midR);
+            paint.setColor(level >= 2 ? tintColor : multiplyAlpha(tintColor, INACTIVE_ALPHA));
+            canvas.drawArc(midOval, 231f, 78f, false, paint);
+
+            paint.setStyle(Paint.Style.FILL);
+            float dotR = Math.min(height * 0.145f, 1.52f * density);
+            paint.setColor(level >= 1 ? tintColor : multiplyAlpha(tintColor, INACTIVE_ALPHA));
+            canvas.drawCircle(cx, apexY - dotR * 0.85f, dotR, paint);
+            return;
+        }
+
+        paint.setStyle(Paint.Style.FILL);
+        boolean ios6 = "ios6".equals(era);
+        boolean ios10 = "ios10".equals(era);
+
+        float thickness;
+        float startDeg;
+        float sweepDeg;
+        float cornerDp;
+        if (ios6) {
+            thickness = Math.min(height * 0.19f, 1.85f * density);
+            startDeg = 222f;
+            sweepDeg = 96f;
+            cornerDp = 0.08f;
+        } else if (ios10) {
+            thickness = Math.min(height * 0.125f, 1.22f * density);
+            startDeg = 228f;
+            sweepDeg = 84f;
+            cornerDp = 0.20f;
+        } else {
+            thickness = Math.min(height * 0.165f, 1.60f * density);
+            startDeg = 226f;
+            sweepDeg = 88f;
+            cornerDp = 0.35f;
+        }
+
+        paint.setPathEffect(new CornerPathEffect(cornerDp * density));
+
+        float outerR = height * (ios10 ? 0.91f : 0.89f);
         Path outerBand = buildAnnularSector(cx, apexY, outerR, Math.max(0.5f, outerR - thickness), startDeg, sweepDeg);
         paint.setColor(level >= 3 ? tintColor : multiplyAlpha(tintColor, INACTIVE_ALPHA));
         canvas.drawPath(outerBand, paint);
 
-        float midR = height * 0.59f;
+        float midR = height * (ios10 ? 0.61f : 0.59f);
         Path midBand = buildAnnularSector(cx, apexY, midR, Math.max(0.5f, midR - thickness), startDeg, sweepDeg);
         paint.setColor(level >= 2 ? tintColor : multiplyAlpha(tintColor, INACTIVE_ALPHA));
         canvas.drawPath(midBand, paint);
 
         paint.setPathEffect(null);
-        float dotR = Math.min(height * 0.125f, 1.38f * density);
+        float dotR = Math.min(height * (ios10 ? 0.105f : 0.128f), (ios10 ? 1.15f : 1.40f) * density);
         paint.setColor(level >= 1 ? tintColor : multiplyAlpha(tintColor, INACTIVE_ALPHA));
         canvas.drawCircle(cx, apexY - dotR * 0.96f, dotR, paint);
+    }
+
+    public static void drawAirplane(
+            @NonNull Canvas canvas,
+            float left,
+            float top,
+            float width,
+            float height,
+            float density,
+            int tintColor
+    ) {
+        if (width <= 0f || height <= 0f) return;
+
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(tintColor);
+        paint.setPathEffect(new CornerPathEffect(0.45f * density));
+
+        float cy = top + height / 2f;
+        float fuseHalf = height * 0.085f;
+
+        Path p = new Path();
+        p.moveTo(left + width * 0.95f, cy);
+        p.lineTo(left + width * 0.84f, cy - fuseHalf);
+        p.lineTo(left + width * 0.60f, cy - fuseHalf);
+        p.lineTo(left + width * 0.36f, top + height * 0.04f);
+        p.lineTo(left + width * 0.25f, top + height * 0.04f);
+        p.lineTo(left + width * 0.40f, cy - fuseHalf);
+        p.lineTo(left + width * 0.21f, cy - fuseHalf);
+        p.lineTo(left + width * 0.08f, top + height * 0.23f);
+        p.lineTo(left + width * 0.02f, top + height * 0.23f);
+        p.lineTo(left + width * 0.10f, cy);
+        p.lineTo(left + width * 0.02f, top + height * 0.77f);
+        p.lineTo(left + width * 0.08f, top + height * 0.77f);
+        p.lineTo(left + width * 0.21f, cy + fuseHalf);
+        p.lineTo(left + width * 0.40f, cy + fuseHalf);
+        p.lineTo(left + width * 0.25f, top + height * 0.96f);
+        p.lineTo(left + width * 0.36f, top + height * 0.96f);
+        p.lineTo(left + width * 0.60f, cy + fuseHalf);
+        p.lineTo(left + width * 0.84f, cy + fuseHalf);
+        p.close();
+
+        canvas.drawPath(p, paint);
+    }
+
+    public static void drawCrescentMoon(
+            @NonNull Canvas canvas,
+            float left,
+            float top,
+            float width,
+            float height,
+            int tintColor
+    ) {
+        if (width <= 0f || height <= 0f) return;
+
+        Paint paint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        paint.setStyle(Paint.Style.FILL);
+        paint.setColor(tintColor);
+
+        float size = Math.min(width, height);
+        float cx = left + width / 2f;
+        float cy = top + height / 2f;
+        float outerR = size * 0.44f;
+
+        Path moon = new Path();
+        moon.addCircle(cx - outerR * 0.06f, cy + outerR * 0.04f, outerR, Path.Direction.CW);
+
+        Path cutout = new Path();
+        cutout.addCircle(cx + outerR * 0.40f, cy - outerR * 0.36f, outerR * 0.80f, Path.Direction.CW);
+
+        moon.op(cutout, Path.Op.DIFFERENCE);
+        canvas.drawPath(moon, paint);
     }
 
     private static Path buildAnnularSector(
@@ -204,6 +317,7 @@ public final class IosStatusBarIcons {
         private int signalLevel;
         private int maxLevel;
         private boolean disconnected;
+        private boolean airplaneMode;
         private int tintColor = Color.WHITE;
         private int alpha = 255;
         private ColorFilter colorFilter;
@@ -216,28 +330,46 @@ public final class IosStatusBarIcons {
         }
 
         public void updateState(@NonNull String era, int signalLevel, int maxLevel, boolean disconnected) {
+            updateState(era, signalLevel, maxLevel, disconnected, this.airplaneMode);
+        }
+
+        public void updateState(
+                @NonNull String era,
+                int signalLevel,
+                int maxLevel,
+                boolean disconnected,
+                boolean airplaneMode
+        ) {
             this.era = era;
             this.signalLevel = signalLevel;
             this.maxLevel = Math.max(1, maxLevel);
             this.disconnected = disconnected;
+            this.airplaneMode = airplaneMode;
             invalidateSelf();
         }
 
         @Override
         public int getIntrinsicWidth() {
+            if (airplaneMode) {
+                return Math.round(14.5f * density);
+            }
             float dp = "ios10".equals(era) ? 20.5f : ("ios6".equals(era) ? 17.5f : 17.0f);
             return Math.round(dp * density);
         }
 
         @Override
         public int getIntrinsicHeight() {
-            return Math.round(11.5f * density);
+            return Math.round((airplaneMode ? 12.0f : 11.5f) * density);
         }
 
         @Override
         public void draw(@NonNull Canvas canvas) {
             Rect b = getBounds();
             int effectiveColor = multiplyAlpha(tintColor, alpha / 255f);
+            if (airplaneMode) {
+                drawAirplane(canvas, b.left, b.top, b.width(), b.height(), density, effectiveColor);
+                return;
+            }
             drawSignal(
                     canvas,
                     b.left,
@@ -284,6 +416,55 @@ public final class IosStatusBarIcons {
         public ColorFilter getColorFilter() {
             return colorFilter;
         }
+
+        @Override
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
+        }
+    }
+
+    public static final class IosMoonDrawable extends Drawable {
+        private final float density;
+        private int tintColor = Color.WHITE;
+        private int alpha = 255;
+
+        public IosMoonDrawable(float density) {
+            this.density = density;
+        }
+
+        @Override
+        public int getIntrinsicWidth() {
+            return Math.round(12.0f * density);
+        }
+
+        @Override
+        public int getIntrinsicHeight() {
+            return Math.round(12.0f * density);
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            Rect b = getBounds();
+            int effectiveColor = multiplyAlpha(tintColor, alpha / 255f);
+            drawCrescentMoon(canvas, b.left, b.top, b.width(), b.height(), effectiveColor);
+        }
+
+        @Override
+        public void setTint(int tintColor) {
+            if (this.tintColor != tintColor) {
+                this.tintColor = tintColor;
+                invalidateSelf();
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            this.alpha = alpha;
+            invalidateSelf();
+        }
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter colorFilter) {}
 
         @Override
         public int getOpacity() {
@@ -423,12 +604,18 @@ public final class IosStatusBarIcons {
 
         @Override
         public int getIntrinsicWidth() {
+            if ("ios10".equals(era)) {
+                return Math.round(26.5f * density);
+            }
             float dp = "inside".equals(percentMode) ? 25.5f : 24.5f;
             return Math.round(dp * density);
         }
 
         @Override
         public int getIntrinsicHeight() {
+            if ("ios10".equals(era)) {
+                return Math.round(11.0f * density);
+            }
             return Math.round(12.0f * density);
         }
 
@@ -456,36 +643,39 @@ public final class IosStatusBarIcons {
                 fillColor = baseTint;
             }
 
-            float capW = 1.35f * density;
-            float capGap = 0.95f * density;
+            boolean ios6 = "ios6".equals(era);
+            boolean ios10 = "ios10".equals(era);
+            boolean pillEra = "ios27".equals(era);
+            boolean insideMode = "inside".equals(percentMode);
+
+            float capW = (ios6 ? 1.60f : (pillEra ? 1.50f : 1.35f)) * density;
+            float capGap = (ios6 ? 0.65f : 0.95f) * density;
             float bodyW = Math.max(4f, width - capW - capGap);
             float bodyH = height;
 
-            boolean insideMode = "inside".equals(percentMode);
-            boolean pillEra = "ios27".equals(era);
-
             float corner;
-            if ("ios6".equals(era)) {
-                corner = 1.8f * density;
+            if (ios6) {
+                corner = 1.5f * density;
             } else if (pillEra) {
-                corner = 4.2f * density;
+                corner = bodyH / 2f;
+            } else if (ios10) {
+                corner = 2.0f * density;
             } else if (insideMode) {
                 corner = 3.8f * density;
-            } else if ("ios10".equals(era)) {
-                corner = 2.6f * density;
             } else {
                 corner = 3.4f * density;
             }
 
-            float capH = bodyH * 0.36f;
+            float capH = bodyH * (ios6 ? 0.44f : (pillEra ? 0.32f : 0.36f));
             float capTop = top + (bodyH - capH) / 2f;
             float capLeft = left + bodyW + capGap;
             Path capPath = new Path();
+            float leftCapR = pillEra ? (capW / 2f) : (0.3f * density);
             float[] capRadii = {
-                    0.3f * density, 0.3f * density,
+                    leftCapR, leftCapR,
                     capW, capW,
                     capW, capW,
-                    0.3f * density, 0.3f * density
+                    leftCapR, leftCapR
             };
             capPath.addRoundRect(
                     new RectF(capLeft, capTop, capLeft + capW, capTop + capH),
@@ -497,7 +687,7 @@ public final class IosStatusBarIcons {
             shapePaint.setColor(fullPill ? fillColor : multiplyAlpha(baseTint, 0.42f));
             canvas.drawPath(capPath, shapePaint);
 
-            if (insideMode || pillEra) {
+            if ((insideMode && !ios10) || pillEra) {
                 RectF bodyRect = new RectF(left, top, left + bodyW, top + bodyH);
                 Path bodyPath = new Path();
                 bodyPath.addRoundRect(bodyRect, corner, corner, Path.Direction.CW);
@@ -515,7 +705,25 @@ public final class IosStatusBarIcons {
                     canvas.clipPath(bodyPath);
                     shapePaint.setColor(fillColor);
                     canvas.drawRect(left, top, left + fillW, top + bodyH, shapePaint);
+                    if (ios6) {
+                        shapePaint.setColor(0x28FFFFFF);
+                        canvas.drawRect(left, top, left + fillW, top + bodyH * 0.46f, shapePaint);
+                    }
                     canvas.restoreToCount(save);
+                }
+
+                if (ios6) {
+                    float strokeW = Math.max(1f, 0.95f * density);
+                    float half = strokeW / 2f;
+                    shapePaint.setStyle(Paint.Style.STROKE);
+                    shapePaint.setStrokeWidth(strokeW);
+                    shapePaint.setColor(multiplyAlpha(baseTint, 0.55f));
+                    canvas.drawRoundRect(
+                            new RectF(left + half, top + half, left + bodyW - half, top + bodyH - half),
+                            corner,
+                            corner,
+                            shapePaint
+                    );
                 }
 
                 if (insideMode) {
@@ -530,11 +738,10 @@ public final class IosStatusBarIcons {
                             lightFg
                     );
                 } else if (charging) {
-                    int boltColor = Color.WHITE;
-                    drawCenteredBolt(canvas, left + bodyW / 2f, top + bodyH / 2f, bodyH * 0.62f, boltColor, 0);
+                    drawCenteredBolt(canvas, left + bodyW / 2f, top + bodyH / 2f, bodyH * 0.62f, Color.WHITE, 0);
                 }
             } else {
-                float strokeW = Math.max(1f, 1.1f * density);
+                float strokeW = Math.max(1f, (ios10 ? 0.90f : (ios6 ? 1.20f : 1.10f)) * density);
                 float half = strokeW / 2f;
                 RectF frameRect = new RectF(
                         left + half,
@@ -544,17 +751,17 @@ public final class IosStatusBarIcons {
                 );
                 shapePaint.setStyle(Paint.Style.STROKE);
                 shapePaint.setStrokeWidth(strokeW);
-                shapePaint.setColor(multiplyAlpha(baseTint, 0.42f));
+                shapePaint.setColor(multiplyAlpha(baseTint, ios10 ? 0.52f : 0.42f));
                 canvas.drawRoundRect(frameRect, corner, corner, shapePaint);
 
-                float pad = 1.85f * density;
+                float pad = (ios10 ? 1.55f : 1.85f) * density;
                 float maxInnerW = Math.max(0f, bodyW - pad * 2f);
                 float fillW = maxInnerW * (level / 100f);
                 if (level > 0 && fillW < 1.5f * density) {
                     fillW = Math.min(maxInnerW, 1.5f * density);
                 }
                 if (fillW > 0f) {
-                    float innerCorner = Math.max(0.9f * density, corner - pad * 0.55f);
+                    float innerCorner = Math.max(0.8f * density, corner - pad * 0.55f);
                     RectF innerRect = new RectF(
                             left + pad,
                             top + pad,
@@ -564,9 +771,29 @@ public final class IosStatusBarIcons {
                     shapePaint.setStyle(Paint.Style.FILL);
                     shapePaint.setColor(fillColor);
                     canvas.drawRoundRect(innerRect, innerCorner, innerCorner, shapePaint);
+                    if (ios6) {
+                        int save = canvas.save();
+                        Path p = new Path();
+                        p.addRoundRect(innerRect, innerCorner, innerCorner, Path.Direction.CW);
+                        canvas.clipPath(p);
+                        shapePaint.setColor(0x28FFFFFF);
+                        canvas.drawRect(innerRect.left, innerRect.top, innerRect.right, innerRect.top + innerRect.height() * 0.48f, shapePaint);
+                        canvas.restoreToCount(save);
+                    }
                 }
 
-                if (charging) {
+                if (insideMode) {
+                    drawInsidePercentageAndBolt(
+                            canvas,
+                            left,
+                            top,
+                            bodyW,
+                            bodyH,
+                            left + pad + fillW,
+                            baseTint,
+                            lightFg
+                    );
+                } else if (charging) {
                     int haloColor = lightFg ? Color.BLACK : Color.WHITE;
                     drawCenteredBolt(
                             canvas,

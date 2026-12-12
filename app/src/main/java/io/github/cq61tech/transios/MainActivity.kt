@@ -19,8 +19,9 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material.icons.rounded.Settings
-import androidx.compose.material.icons.rounded.SignalCellularAlt
+import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -30,6 +31,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -43,6 +45,10 @@ import androidx.compose.ui.input.nestedscroll.NestedScrollSource
 import androidx.compose.ui.input.nestedscroll.nestedScroll
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
+import io.github.cq61tech.transios.ui.CustomizeScreen
 import io.github.cq61tech.transios.ui.DockTabItem
 import io.github.cq61tech.transios.ui.FrozenTopBar
 import io.github.cq61tech.transios.ui.HomeScreen
@@ -55,6 +61,7 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -77,25 +84,58 @@ private fun TransiOSRoot(app: TransiOSApp) {
     val serviceState by app.serviceState.collectAsState()
     val watchdogTripped by app.watchdogTripped.collectAsState()
     val scope = rememberCoroutineScope()
+    val lifecycleOwner = LocalLifecycleOwner.current
 
-    var selectedTab by remember { mutableIntStateOf(0) }
+    var selectedTab by rememberSaveable { mutableIntStateOf(0) }
+    var customizeSubRoute by rememberSaveable { mutableStateOf("") }
     var dockVisible by remember { mutableStateOf(true) }
     var backProgress by remember { mutableFloatStateOf(0f) }
     var backdropTick by remember { mutableLongStateOf(0L) }
+    var rootGranted by remember { mutableStateOf<Boolean?>(null) }
 
     val contentLayer = rememberGraphicsLayer()
 
-    LaunchedEffect(selectedTab, config, serviceState, watchdogTripped, backProgress) {
+    val verifyRoot: () -> Unit = {
+        scope.launch(Dispatchers.IO) {
+            val ok = RootShell.checkRootAccess()
+            withContext(Dispatchers.Main) {
+                rootGranted = ok
+            }
+        }
+    }
+
+    LaunchedEffect(Unit) {
+        verifyRoot()
+    }
+
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME && rootGranted == false) {
+                verifyRoot()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(selectedTab, customizeSubRoute, config, serviceState, watchdogTripped, backProgress, rootGranted) {
         backdropTick++
     }
 
-    PredictiveBackHandler(enabled = selectedTab != 0) { progress: Flow<BackEventCompat> ->
+    val canNavigateBack = selectedTab != 0 || customizeSubRoute.isNotEmpty()
+    PredictiveBackHandler(enabled = canNavigateBack) { progress: Flow<BackEventCompat> ->
         try {
             progress.collect { event ->
                 backProgress = event.progress
             }
             backProgress = 0f
-            selectedTab = 0
+            if (selectedTab == 1 && customizeSubRoute.isNotEmpty()) {
+                customizeSubRoute = ""
+            } else {
+                selectedTab = 0
+            }
             dockVisible = true
         } catch (_: CancellationException) {
             backProgress = 0f
@@ -135,13 +175,16 @@ private fun TransiOSRoot(app: TransiOSApp) {
 
     val tabs = listOf(
         DockTabItem(stringResource(R.string.tab_home), Icons.Rounded.Home),
-        DockTabItem(stringResource(R.string.tab_statusbar), Icons.Rounded.SignalCellularAlt),
+        DockTabItem(stringResource(R.string.tab_customize), Icons.Rounded.Tune),
         DockTabItem(stringResource(R.string.tab_settings), Icons.Rounded.Settings)
     )
 
     val restartUi: () -> Unit = {
         scope.launch(Dispatchers.IO) {
-            RootShell.restartSystemUI()
+            val ok = RootShell.restartSystemUI()
+            withContext(Dispatchers.Main) {
+                rootGranted = ok
+            }
         }
     }
 
@@ -176,6 +219,7 @@ private fun TransiOSRoot(app: TransiOSApp) {
                     config = config,
                     serviceState = serviceState,
                     watchdogTripped = watchdogTripped,
+                    rootGranted = rootGranted,
                     topPadding = contentTopPadding,
                     bottomPadding = contentBottomPadding,
                     onUpdateConfig = { app.updateConfig(it) },
@@ -183,14 +227,27 @@ private fun TransiOSRoot(app: TransiOSApp) {
                         app.clearWatchdogAndReenable()
                         restartUi()
                     },
+                    onRecheckRoot = verifyRoot,
                     onRestartSystemUI = restartUi
                 )
-                1 -> StatusBarScreen(
-                    config = config,
-                    topPadding = contentTopPadding,
-                    bottomPadding = contentBottomPadding,
-                    onUpdateConfig = { app.updateConfig(it) }
-                )
+                1 -> {
+                    if (customizeSubRoute == "statusbar") {
+                        StatusBarScreen(
+                            config = config,
+                            topPadding = contentTopPadding,
+                            bottomPadding = contentBottomPadding,
+                            onBack = { customizeSubRoute = "" },
+                            onUpdateConfig = { app.updateConfig(it) }
+                        )
+                    } else {
+                        CustomizeScreen(
+                            config = config,
+                            topPadding = contentTopPadding,
+                            bottomPadding = contentBottomPadding,
+                            onOpenStatusBar = { customizeSubRoute = "statusbar" }
+                        )
+                    }
+                }
                 else -> SettingsScreen(
                     config = config,
                     topPadding = contentTopPadding,
@@ -219,7 +276,11 @@ private fun TransiOSRoot(app: TransiOSApp) {
             backdropLayer = contentLayer,
             backdropTick = backdropTick,
             onSelect = { idx ->
-                selectedTab = idx
+                if (idx == 1 && selectedTab == 1 && customizeSubRoute.isNotEmpty()) {
+                    customizeSubRoute = ""
+                } else {
+                    selectedTab = idx
+                }
                 dockVisible = true
             },
             modifier = Modifier
