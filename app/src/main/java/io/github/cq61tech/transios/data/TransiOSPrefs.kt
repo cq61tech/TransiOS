@@ -55,6 +55,15 @@ enum class DockStyle(val id: String) {
     }
 }
 
+enum class IslandTapAction(val id: String) {
+    EXPAND("expand"),
+    OPEN_APP("open_app");
+
+    companion object {
+        fun fromId(id: String?): IslandTapAction = entries.firstOrNull { it.id == id } ?: EXPAND
+    }
+}
+
 data class TransiOSConfig(
     val masterEnabled: Boolean = true,
     val romWarningDismissed: Boolean = false,
@@ -72,6 +81,23 @@ data class TransiOSConfig(
     val padStartDp: Int = 14,
     val padEndDp: Int = 14,
     val cutoutMarginDp: Int = 8,
+
+    val islandEnabled: Boolean = true,
+    val islandAlwaysOn: Boolean = true,
+    val islandNotifications: Boolean = true,
+    val islandMedia: Boolean = true,
+    val islandScreenRecord: Boolean = true,
+    val islandSystemEvents: Boolean = true,
+    val islandTapAction: IslandTapAction = IslandTapAction.EXPAND,
+    val islandWidthDp: Int = 122,
+    val islandHeightDp: Int = 35,
+    val islandOffsetXDp: Int = 0,
+    val islandOffsetYDp: Int = 6,
+    val islandPreviewTrigger: Long = 0L,
+
+    val liquidGlassNotifEnabled: Boolean = true,
+    val liquidGlassBlurDp: Int = 34,
+    val liquidGlassRimStrength: Int = 85,
 
     val dockStyle: DockStyle = DockStyle.LIQUID_GLASS,
     val dockFloating: Boolean = true,
@@ -107,6 +133,23 @@ object TransiOSPrefs {
     const val KEY_SB_PAD_END = "sb_pad_end"
     const val KEY_SB_CUTOUT_MARGIN = "sb_cutout_margin"
 
+    const val KEY_DI_ENABLED = "di_enabled"
+    const val KEY_DI_ALWAYS_ON = "di_always_on"
+    const val KEY_DI_NOTIFICATIONS = "di_notifications"
+    const val KEY_DI_MEDIA = "di_media"
+    const val KEY_DI_SCREEN_RECORD = "di_screen_record"
+    const val KEY_DI_SYSTEM_EVENTS = "di_system_events"
+    const val KEY_DI_TAP_ACTION = "di_tap_action"
+    const val KEY_DI_WIDTH = "di_width_dp"
+    const val KEY_DI_HEIGHT = "di_height_dp"
+    const val KEY_DI_OFFSET_X = "di_offset_x"
+    const val KEY_DI_OFFSET_Y = "di_offset_y"
+    const val KEY_DI_PREVIEW_TRIGGER = "di_preview_trigger"
+
+    const val KEY_LG_NOTIF_ENABLED = "lg_notif_enabled"
+    const val KEY_LG_BLUR_DP = "lg_blur_dp"
+    const val KEY_LG_RIM_STRENGTH = "lg_rim_strength"
+
     const val KEY_DOCK_STYLE = "dock_style"
     const val KEY_DOCK_FLOATING = "dock_floating"
     const val KEY_DOCK_WIDTH = "dock_width"
@@ -135,6 +178,21 @@ object TransiOSPrefs {
         padStartDp = prefs.getInt(KEY_SB_PAD_START, 14),
         padEndDp = prefs.getInt(KEY_SB_PAD_END, 14),
         cutoutMarginDp = prefs.getInt(KEY_SB_CUTOUT_MARGIN, 8),
+        islandEnabled = prefs.getBoolean(KEY_DI_ENABLED, true),
+        islandAlwaysOn = prefs.getBoolean(KEY_DI_ALWAYS_ON, true),
+        islandNotifications = prefs.getBoolean(KEY_DI_NOTIFICATIONS, true),
+        islandMedia = prefs.getBoolean(KEY_DI_MEDIA, true),
+        islandScreenRecord = prefs.getBoolean(KEY_DI_SCREEN_RECORD, true),
+        islandSystemEvents = prefs.getBoolean(KEY_DI_SYSTEM_EVENTS, true),
+        islandTapAction = IslandTapAction.fromId(prefs.getString(KEY_DI_TAP_ACTION, IslandTapAction.EXPAND.id)),
+        islandWidthDp = prefs.getInt(KEY_DI_WIDTH, 122),
+        islandHeightDp = prefs.getInt(KEY_DI_HEIGHT, 35),
+        islandOffsetXDp = prefs.getInt(KEY_DI_OFFSET_X, 0),
+        islandOffsetYDp = prefs.getInt(KEY_DI_OFFSET_Y, 6),
+        islandPreviewTrigger = prefs.getLong(KEY_DI_PREVIEW_TRIGGER, 0L),
+        liquidGlassNotifEnabled = prefs.getBoolean(KEY_LG_NOTIF_ENABLED, true),
+        liquidGlassBlurDp = prefs.getInt(KEY_LG_BLUR_DP, 34),
+        liquidGlassRimStrength = prefs.getInt(KEY_LG_RIM_STRENGTH, 85),
         dockStyle = DockStyle.fromId(prefs.getString(KEY_DOCK_STYLE, DockStyle.LIQUID_GLASS.id)),
         dockFloating = prefs.getBoolean(KEY_DOCK_FLOATING, true),
         dockWidthPercent = prefs.getInt(KEY_DOCK_WIDTH, 90),
@@ -163,6 +221,21 @@ object TransiOSPrefs {
             .putInt(KEY_SB_PAD_START, c.padStartDp)
             .putInt(KEY_SB_PAD_END, c.padEndDp)
             .putInt(KEY_SB_CUTOUT_MARGIN, c.cutoutMarginDp)
+            .putBoolean(KEY_DI_ENABLED, c.islandEnabled)
+            .putBoolean(KEY_DI_ALWAYS_ON, c.islandAlwaysOn)
+            .putBoolean(KEY_DI_NOTIFICATIONS, c.islandNotifications)
+            .putBoolean(KEY_DI_MEDIA, c.islandMedia)
+            .putBoolean(KEY_DI_SCREEN_RECORD, c.islandScreenRecord)
+            .putBoolean(KEY_DI_SYSTEM_EVENTS, c.islandSystemEvents)
+            .putString(KEY_DI_TAP_ACTION, c.islandTapAction.id)
+            .putInt(KEY_DI_WIDTH, c.islandWidthDp)
+            .putInt(KEY_DI_HEIGHT, c.islandHeightDp)
+            .putInt(KEY_DI_OFFSET_X, c.islandOffsetXDp)
+            .putInt(KEY_DI_OFFSET_Y, c.islandOffsetYDp)
+            .putLong(KEY_DI_PREVIEW_TRIGGER, c.islandPreviewTrigger)
+            .putBoolean(KEY_LG_NOTIF_ENABLED, c.liquidGlassNotifEnabled)
+            .putInt(KEY_LG_BLUR_DP, c.liquidGlassBlurDp)
+            .putInt(KEY_LG_RIM_STRENGTH, c.liquidGlassRimStrength)
             .putString(KEY_DOCK_STYLE, c.dockStyle.id)
             .putBoolean(KEY_DOCK_FLOATING, c.dockFloating)
             .putInt(KEY_DOCK_WIDTH, c.dockWidthPercent)

@@ -89,4 +89,35 @@
     <string name="dock_hide_scroll">Kaydırırken gizle</string>
     <string name="dock_hide_scroll_sub">Aşağı kaydırınca gizlenir, yukarı kaydırınca geri gelir</string>
     <string name="dock_show_labels">Yazıları göster</string>
+
+    <string name="di_title">Dinamik Ada</string>
+    <string name="di_enable">Dinamik Ada\'yı Etkinleştir</string>
+    <string name="di_enable_sub">AMOLED canlı kapsül, ayrık kayıt dairesi ve iOS uyarıları</string>
+    <string name="di_always_on">Her Zaman Ekranda Göster</string>
+    <string name="di_always_on_sub">Kamera deliği çevresinde siyah AMOLED kapsülü sürekli açık tut</string>
+    <string name="di_activities_section">Canlı Etkinlikler ve Uyarılar</string>
+    <string name="di_media">Medya Oynatıcı ve Ses Dalgası</string>
+    <string name="di_media_sub">Albüm kapağı, canlı ses çubukları ve genişletilmiş medya kartı</string>
+    <string name="di_screen_record">Ekran Kaydı Ayrık Daire</string>
+    <string name="di_screen_record_sub">Yanıp sönen kırmızı kayıt noktalı ayrı AMOLED siyah daire</string>
+    <string name="di_notifications">Gelen Bildirimler ve Aramalar</string>
+    <string name="di_notifications_sub">Üst bildirimleri ve çağrıları doğrudan adadan aç</string>
+    <string name="di_system_events">Şarj, Ses Modu, Odak ve Gizlilik</string>
+    <string name="di_system_events_sub">Şarj yüzdesi, sessiz çanı, Bluetooth ve kamera/mikrofon noktası</string>
+    <string name="di_tap_title">Dokunma Davranışı</string>
+    <string name="di_tap_expand">Kartı Genişlet</string>
+    <string name="di_tap_open">Uygulamayı Aç</string>
+    <string name="di_geometry_section">Kamera Deliği Boyut ve Konumu</string>
+    <string name="di_width">Boşta Genişlik</string>
+    <string name="di_height">Boşta Yükseklik</string>
+    <string name="di_offset_x">Yatay Konum (X)</string>
+    <string name="di_offset_y">Dikey Konum (Y)</string>
+    <string name="di_preview_test">Animasyonu Test Et</string>
+
+    <string name="lg_title">Liquid Glass Bildirimler</string>
+    <string name="lg_sub">Bildirim paneli kartlarında buzlu bulanıklık, iç parlama ve cam kenarlık</string>
+    <string name="lg_enable">Liquid Glass Kartları Etkinleştir</string>
+    <string name="lg_enable_sub">Panel ve kilit ekranı bildirimlerine gerçek cam bulanıklığı ve parlak kenar uygular</string>
+    <string name="lg_blur_radius">Cam Bulanıklık Yoğunluğu</string>
+    <string name="lg_rim_strength">Cam Kenarlık ve İç Parlama</string>
 </resources>

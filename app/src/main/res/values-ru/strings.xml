@@ -89,4 +89,35 @@
     <string name="dock_hide_scroll">Скрывать при прокрутке</string>
     <string name="dock_hide_scroll_sub">Скрывается при прокрутке вниз, возвращается вверх</string>
     <string name="dock_show_labels">Показывать подписи</string>
+
+    <string name="di_title">Dynamic Island</string>
+    <string name="di_enable">Включить Dynamic Island</string>
+    <string name="di_enable_sub">Живая AMOLED-капсула, отдельный круг записи и уведомления iOS</string>
+    <string name="di_always_on">Всегда показывать на экране</string>
+    <string name="di_always_on_sub">Удерживать черную капсулу вокруг выреза фронтальной камеры</string>
+    <string name="di_activities_section">Живые активности и оповещения</string>
+    <string name="di_media">Музыка и звуковая волна</string>
+    <string name="di_media_sub">Обложка альбома, живой эквалайзер и расширенный плеер</string>
+    <string name="di_screen_record">Отдельный круг записи экрана</string>
+    <string name="di_screen_record_sub">Черный AMOLED-круг рядом с островом и мигающая красная точка</string>
+    <string name="di_notifications">Входящие уведомления и звонки</string>
+    <string name="di_notifications_sub">Раскрывать всплывающие сообщения и вызовы из капсулы</string>
+    <string name="di_system_events">Зарядка, Звук, Фокус и Приватность</string>
+    <string name="di_system_events_sub">Индикатор заряда, беззвучный режим, Bluetooth и точки камеры/микрофона</string>
+    <string name="di_tap_title">Действие при нажатии</string>
+    <string name="di_tap_expand">Раскрыть карточку</string>
+    <string name="di_tap_open">Открыть приложение</string>
+    <string name="di_geometry_section">Размер и позиция капсулы</string>
+    <string name="di_width">Ширина в покое</string>
+    <string name="di_height">Высота в покое</string>
+    <string name="di_offset_x">Смещение по горизонтали (X)</string>
+    <string name="di_offset_y">Смещение по вертикали (Y)</string>
+    <string name="di_preview_test">Проверить анимацию</string>
+
+    <string name="lg_title">Liquid Glass уведомления</string>
+    <string name="lg_sub">Размытие, внутреннее свечение и стеклянный кант карточек уведомлений</string>
+    <string name="lg_enable">Включить карточки Liquid Glass</string>
+    <string name="lg_enable_sub">Реальное размытие окна и стеклянный блик для шторки и экрана блокировки</string>
+    <string name="lg_blur_radius">Радиус размытия стекла</string>
+    <string name="lg_rim_strength">Яркость канта и свечения</string>
 </resources>

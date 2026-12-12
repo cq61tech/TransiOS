@@ -89,4 +89,35 @@
     <string name="dock_hide_scroll">Hide on Scroll</string>
     <string name="dock_hide_scroll_sub">Hides when scrolling down, returns when scrolling up</string>
     <string name="dock_show_labels">Show Labels</string>
+
+    <string name="di_title">Dynamic Island</string>
+    <string name="di_enable">Enable Dynamic Island</string>
+    <string name="di_enable_sub">AMOLED live capsule, split recording circle and iOS alerts</string>
+    <string name="di_always_on">Always Show on Screen</string>
+    <string name="di_always_on_sub">Keep the AMOLED pill visible around the camera cutout</string>
+    <string name="di_activities_section">Live Activities &amp; Alerts</string>
+    <string name="di_media">Now Playing &amp; Waveform</string>
+    <string name="di_media_sub">Album cover, live equalizer bars and expanded media card</string>
+    <string name="di_screen_record">Screen Recording Split Circle</string>
+    <string name="di_screen_record_sub">Detached AMOLED black circle with blinking red recording dot</string>
+    <string name="di_notifications">Incoming Notifications &amp; Calls</string>
+    <string name="di_notifications_sub">Morph heads-up messages and calls out of the capsule</string>
+    <string name="di_system_events">Charging, Ringer, Focus &amp; Privacy</string>
+    <string name="di_system_events_sub">Battery alerts, silent bell, Bluetooth and mic/camera dots</string>
+    <string name="di_tap_title">Tap Behavior</string>
+    <string name="di_tap_expand">Expand Card</string>
+    <string name="di_tap_open">Open App</string>
+    <string name="di_geometry_section">Cutout Size &amp; Position</string>
+    <string name="di_width">Idle Width</string>
+    <string name="di_height">Idle Height</string>
+    <string name="di_offset_x">Horizontal Offset (X)</string>
+    <string name="di_offset_y">Vertical Offset (Y)</string>
+    <string name="di_preview_test">Preview Animation</string>
+
+    <string name="lg_title">Liquid Glass Notifications</string>
+    <string name="lg_sub">Frosted blur, inner glow and specular glass rim for notification cards</string>
+    <string name="lg_enable">Enable Liquid Glass Cards</string>
+    <string name="lg_enable_sub">Applies real window blur and glass rim to shade &amp; lockscreen notifications</string>
+    <string name="lg_blur_radius">Glass Blur Radius</string>
+    <string name="lg_rim_strength">Glass Rim &amp; Inner Glow</string>
 </resources>

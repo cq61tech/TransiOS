@@ -43,6 +43,8 @@ public class TransiOSModule extends XposedModule {
 
         log(Log.INFO, TAG, "Initializing TransiOS hooks in SystemUI");
         StatusBarHook.install(this, param.getClassLoader(), remotePrefs);
+        DynamicIslandHook.install(this, param.getClassLoader(), remotePrefs);
+        LiquidGlassNotifHook.install(this, param.getClassLoader(), remotePrefs);
     }
 
     private void hookSafeModeNotification(ClassLoader classLoader) {

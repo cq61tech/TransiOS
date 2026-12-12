@@ -50,9 +50,11 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import io.github.cq61tech.transios.ui.CustomizeScreen
 import io.github.cq61tech.transios.ui.DockTabItem
+import io.github.cq61tech.transios.ui.DynamicIslandScreen
 import io.github.cq61tech.transios.ui.FrozenTopBar
 import io.github.cq61tech.transios.ui.HomeScreen
 import io.github.cq61tech.transios.ui.IosColors
+import io.github.cq61tech.transios.ui.LiquidGlassScreen
 import io.github.cq61tech.transios.ui.SettingsScreen
 import io.github.cq61tech.transios.ui.StatusBarScreen
 import io.github.cq61tech.transios.ui.TransiOSDock
@@ -231,20 +233,35 @@ private fun TransiOSRoot(app: TransiOSApp) {
                     onRestartSystemUI = restartUi
                 )
                 1 -> {
-                    if (customizeSubRoute == "statusbar") {
-                        StatusBarScreen(
+                    when (customizeSubRoute) {
+                        "statusbar" -> StatusBarScreen(
                             config = config,
                             topPadding = contentTopPadding,
                             bottomPadding = contentBottomPadding,
                             onBack = { customizeSubRoute = "" },
                             onUpdateConfig = { app.updateConfig(it) }
                         )
-                    } else {
-                        CustomizeScreen(
+                        "island" -> DynamicIslandScreen(
                             config = config,
                             topPadding = contentTopPadding,
                             bottomPadding = contentBottomPadding,
-                            onOpenStatusBar = { customizeSubRoute = "statusbar" }
+                            onBack = { customizeSubRoute = "" },
+                            onUpdateConfig = { app.updateConfig(it) }
+                        )
+                        "liquidglass" -> LiquidGlassScreen(
+                            config = config,
+                            topPadding = contentTopPadding,
+                            bottomPadding = contentBottomPadding,
+                            onBack = { customizeSubRoute = "" },
+                            onUpdateConfig = { app.updateConfig(it) }
+                        )
+                        else -> CustomizeScreen(
+                            config = config,
+                            topPadding = contentTopPadding,
+                            bottomPadding = contentBottomPadding,
+                            onOpenStatusBar = { customizeSubRoute = "statusbar" },
+                            onOpenDynamicIsland = { customizeSubRoute = "island" },
+                            onOpenLiquidGlass = { customizeSubRoute = "liquidglass" }
                         )
                     }
                 }
