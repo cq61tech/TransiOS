@@ -74,6 +74,17 @@ public final class LiquidGlassNotifHook {
         Object boundViewRoot;
         Drawable blurDrawable;
         boolean listenerAttached;
+        int lastBlurPx = -1;
+        int lastSurfaceColor = 0;
+        int lastAlpha = -1;
+        float lastTL = -1f;
+        float lastTR = -1f;
+        float lastBL = -1f;
+        float lastBR = -1f;
+        int lastL = -1;
+        int lastT = -1;
+        int lastR = -1;
+        int lastB = -1;
         final float[] tmpRadii = new float[8];
         final float[] insetRadii = new float[8];
         final RectF cardRect = new RectF();
@@ -90,6 +101,20 @@ public final class LiquidGlassNotifHook {
             darkEdgePaint.setStyle(Paint.Style.STROKE);
             rimPaint.setStyle(Paint.Style.STROKE);
         }
+
+        void resetCachedBlur() {
+            lastBlurPx = -1;
+            lastSurfaceColor = 0;
+            lastAlpha = -1;
+            lastTL = -1f;
+            lastTR = -1f;
+            lastBL = -1f;
+            lastBR = -1f;
+            lastL = -1;
+            lastT = -1;
+            lastR = -1;
+            lastB = -1;
+        }
     }
 
     private LiquidGlassNotifHook() {}
@@ -99,20 +124,22 @@ public final class LiquidGlassNotifHook {
         activePrefs = prefs;
 
         prefListener = (sp, key) -> MAIN_HANDLER.post(() -> {
-            activePrefs = sp;
-            boolean enabled = isActive(sp);
-            synchronized (trackedViews) {
-                for (Map.Entry<View, BlurHolder> entry : trackedViews.entrySet()) {
-                    View v = entry.getKey();
-                    BlurHolder h = entry.getValue();
-                    if (!enabled && h != null) {
-                        releaseBlur(h);
-                    }
-                    if (v != null) {
-                        v.invalidate();
+            try {
+                activePrefs = sp;
+                boolean enabled = isActive(sp);
+                synchronized (trackedViews) {
+                    for (Map.Entry<View, BlurHolder> entry : trackedViews.entrySet()) {
+                        View v = entry.getKey();
+                        BlurHolder h = entry.getValue();
+                        if (!enabled && h != null) {
+                            releaseBlur(h);
+                        }
+                        if (v != null) {
+                            v.invalidate();
+                        }
                     }
                 }
-            }
+            } catch (Throwable ignored) {}
         });
         try {
             prefs.registerOnSharedPreferenceChangeListener(prefListener);
@@ -283,17 +310,26 @@ public final class LiquidGlassNotifHook {
             holder.cardPath.reset();
             holder.cardPath.addRoundRect(holder.cardRect, radii, Path.Direction.CW);
 
-            Drawable blur = obtainOrUpdateBlurDrawable(
+            Drawable blur = canvas.isHardwareAccelerated()
+                    ? obtainOrUpdateBlurDrawable(
                     view,
                     holder,
                     effectiveBlurPx,
                     glassSurface,
                     drawAlpha,
                     radii
-            );
+            )
+                    : null;
 
             if (blur != null) {
-                blur.setBounds(left, visibleTop, right, visibleBottom);
+                if (holder.lastL != left || holder.lastT != visibleTop
+                        || holder.lastR != right || holder.lastB != visibleBottom) {
+                    holder.lastL = left;
+                    holder.lastT = visibleTop;
+                    holder.lastR = right;
+                    holder.lastB = visibleBottom;
+                    blur.setBounds(left, visibleTop, right, visibleBottom);
+                }
                 blur.draw(canvas);
             } else {
                 int fallbackFill = scaleColorAlpha(
@@ -438,25 +474,40 @@ public final class LiquidGlassNotifHook {
                 if (!(created instanceof Drawable d)) return null;
                 holder.blurDrawable = d;
                 holder.boundViewRoot = vri;
+                holder.resetCachedBlur();
                 resolveBlurDrawableSetters(d.getClass());
+                d.setVisible(true, false);
             }
 
             Drawable bbd = holder.blurDrawable;
-            if (blurSetRadiusMethod != null) {
+            if (blurSetRadiusMethod != null && holder.lastBlurPx != blurRadiusPx) {
+                holder.lastBlurPx = blurRadiusPx;
                 blurSetRadiusMethod.invoke(bbd, blurRadiusPx);
             }
-            if (blurSetCornersMethod != null) {
-                blurSetCornersMethod.invoke(bbd, radii[0], radii[2], radii[6], radii[4]);
+            float tl = radii[0];
+            float tr = radii[2];
+            float bl = radii[6];
+            float br = radii[4];
+            if (blurSetCornersMethod != null
+                    && (holder.lastTL != tl || holder.lastTR != tr || holder.lastBL != bl || holder.lastBR != br)) {
+                holder.lastTL = tl;
+                holder.lastTR = tr;
+                holder.lastBL = bl;
+                holder.lastBR = br;
+                blurSetCornersMethod.invoke(bbd, tl, tr, bl, br);
             }
-            if (blurSetColorMethod != null) {
+            if (blurSetColorMethod != null && holder.lastSurfaceColor != surfaceColor) {
+                holder.lastSurfaceColor = surfaceColor;
                 blurSetColorMethod.invoke(bbd, surfaceColor);
             }
-            if (blurSetAlphaMethod != null) {
-                blurSetAlphaMethod.invoke(bbd, alpha);
-            } else {
-                bbd.setAlpha(alpha);
+            if (holder.lastAlpha != alpha) {
+                holder.lastAlpha = alpha;
+                if (blurSetAlphaMethod != null) {
+                    blurSetAlphaMethod.invoke(bbd, alpha);
+                } else {
+                    bbd.setAlpha(alpha);
+                }
             }
-            bbd.setVisible(true, false);
             return bbd;
         } catch (Throwable ignored) {
             return null;
@@ -489,7 +540,9 @@ public final class LiquidGlassNotifHook {
     }
 
     private static void releaseBlur(BlurHolder holder) {
-        if (holder == null || holder.blurDrawable == null) return;
+        if (holder == null) return;
+        holder.resetCachedBlur();
+        if (holder.blurDrawable == null) return;
         try {
             Drawable d = holder.blurDrawable;
             if (blurSetRadiusMethod != null) {

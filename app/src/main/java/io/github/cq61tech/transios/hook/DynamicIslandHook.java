@@ -106,16 +106,18 @@ public final class DynamicIslandHook {
         lastPreviewToken = prefs.getLong(TransiOSPrefs.KEY_DI_PREVIEW_TRIGGER, 0L);
 
         prefListener = (sp, key) -> MAIN_HANDLER.post(() -> {
-            activePrefs = sp;
-            DynamicIslandOverlayView view = overlayView;
-            if (view != null) {
-                view.updatePreferences(sp);
-                long token = sp.getLong(TransiOSPrefs.KEY_DI_PREVIEW_TRIGGER, 0L);
-                if (token != 0L && token != lastPreviewToken) {
-                    lastPreviewToken = token;
-                    view.triggerPreviewDemo("TransiOS", "94%");
+            try {
+                activePrefs = sp;
+                DynamicIslandOverlayView view = overlayView;
+                if (view != null) {
+                    view.updatePreferences(sp);
+                    long token = sp.getLong(TransiOSPrefs.KEY_DI_PREVIEW_TRIGGER, 0L);
+                    if (token != 0L && token != lastPreviewToken) {
+                        lastPreviewToken = token;
+                        view.triggerPreviewDemo("TransiOS", "94%");
+                    }
                 }
-            }
+            } catch (Throwable ignored) {}
         });
         try {
             prefs.registerOnSharedPreferenceChangeListener(prefListener);
@@ -143,7 +145,8 @@ public final class DynamicIslandHook {
                     module.hook(m).intercept(chain -> {
                         Object res = chain.proceed();
                         if (chain.getThisObject() instanceof View v) {
-                            MAIN_HANDLER.post(() -> ensureInitialized(v.getContext()));
+                            Context ctx = v.getContext();
+                            MAIN_HANDLER.postDelayed(() -> ensureInitialized(ctx), 350L);
                         }
                         return res;
                     });
@@ -160,7 +163,8 @@ public final class DynamicIslandHook {
                     module.hook(m).intercept(chain -> {
                         Object res = chain.proceed();
                         if (!overlayAttached && chain.getThisObject() instanceof View v) {
-                            MAIN_HANDLER.post(() -> ensureInitialized(v.getContext()));
+                            Context ctx = v.getContext();
+                            MAIN_HANDLER.postDelayed(() -> ensureInitialized(ctx), 350L);
                         }
                         return res;
                     });
@@ -170,17 +174,21 @@ public final class DynamicIslandHook {
     }
 
     private static void ensureInitialized(Context uiContext) {
-        if (uiContext == null) return;
-        hostContext = uiContext;
-        if (!overlayAttached) {
-            attachOverlayWindow(uiContext);
-        }
-        if (!monitorsStarted) {
-            monitorsStarted = true;
-            Context appCtx = uiContext.getApplicationContext() != null ? uiContext.getApplicationContext() : uiContext;
-            startAppOpsMonitors(appCtx);
-            startMediaMonitors(appCtx);
-            startSystemEventBroadcasts(appCtx);
+        try {
+            if (uiContext == null) return;
+            hostContext = uiContext;
+            if (!overlayAttached) {
+                attachOverlayWindow(uiContext);
+            }
+            if (!monitorsStarted) {
+                monitorsStarted = true;
+                Context appCtx = uiContext.getApplicationContext() != null ? uiContext.getApplicationContext() : uiContext;
+                startAppOpsMonitors(appCtx);
+                startMediaMonitors(appCtx);
+                startSystemEventBroadcasts(appCtx);
+            }
+        } catch (Throwable t) {
+            logWarn("ensureInitialized warning: " + t.getMessage());
         }
     }
 
@@ -277,28 +285,30 @@ public final class DynamicIslandHook {
                     AppOpsManager.OPSTR_RECORD_AUDIO
             };
             aom.startWatchingActive(ops, appCtx.getMainExecutor(), (op, uid, packageName, active) -> {
-                String token = uid + ":" + packageName;
-                if (OP_PROJECT_MEDIA.equals(op)) {
-                    boolean wasEmpty = activeScreenProjections.isEmpty();
-                    if (active) activeScreenProjections.add(token);
-                    else activeScreenProjections.remove(token);
-                    boolean nowRecording = !activeScreenProjections.isEmpty();
-                    if (wasEmpty && nowRecording) {
-                        screenRecordStartElapsed = SystemClock.elapsedRealtime();
+                try {
+                    String token = uid + ":" + packageName;
+                    if (OP_PROJECT_MEDIA.equals(op)) {
+                        boolean wasEmpty = activeScreenProjections.isEmpty();
+                        if (active) activeScreenProjections.add(token);
+                        else activeScreenProjections.remove(token);
+                        boolean nowRecording = !activeScreenProjections.isEmpty();
+                        if (wasEmpty && nowRecording) {
+                            screenRecordStartElapsed = SystemClock.elapsedRealtime();
+                        }
+                        DynamicIslandOverlayView v = overlayView;
+                        if (v != null) {
+                            v.setScreenRecordingState(nowRecording, screenRecordStartElapsed);
+                        }
+                    } else if (AppOpsManager.OPSTR_CAMERA.equals(op)) {
+                        if (active) activeCameraOps.add(token);
+                        else activeCameraOps.remove(token);
+                        syncPrivacyDots();
+                    } else if (AppOpsManager.OPSTR_RECORD_AUDIO.equals(op)) {
+                        if (active) activeMicOps.add(token);
+                        else activeMicOps.remove(token);
+                        syncPrivacyDots();
                     }
-                    DynamicIslandOverlayView v = overlayView;
-                    if (v != null) {
-                        v.setScreenRecordingState(nowRecording, screenRecordStartElapsed);
-                    }
-                } else if (AppOpsManager.OPSTR_CAMERA.equals(op)) {
-                    if (active) activeCameraOps.add(token);
-                    else activeCameraOps.remove(token);
-                    syncPrivacyDots();
-                } else if (AppOpsManager.OPSTR_RECORD_AUDIO.equals(op)) {
-                    if (active) activeMicOps.add(token);
-                    else activeMicOps.remove(token);
-                    syncPrivacyDots();
-                }
+                } catch (Throwable ignored) {}
             });
             logInfo("AppOps screen recording & privacy watcher active");
         } catch (Throwable t) {
@@ -329,142 +339,166 @@ public final class DynamicIslandHook {
     }
 
     private static void rebuildMediaControllers(@Nullable List<MediaController> controllers) {
-        for (Map.Entry<MediaController, MediaController.Callback> e : trackedControllers.entrySet()) {
-            try {
-                e.getKey().unregisterCallback(e.getValue());
-            } catch (Throwable ignored) {}
-        }
-        trackedControllers.clear();
-
-        if (controllers != null) {
-            for (MediaController ctrl : controllers) {
-                if (ctrl == null) continue;
-                MediaController.Callback cb = new MediaController.Callback() {
-                    @Override
-                    public void onPlaybackStateChanged(@Nullable PlaybackState state) {
-                        evaluateActiveMedia();
-                    }
-
-                    @Override
-                    public void onMetadataChanged(@Nullable MediaMetadata metadata) {
-                        evaluateActiveMedia();
-                    }
-
-                    @Override
-                    public void onSessionDestroyed() {
-                        evaluateActiveMedia();
-                    }
-                };
+        try {
+            for (Map.Entry<MediaController, MediaController.Callback> e : trackedControllers.entrySet()) {
                 try {
-                    ctrl.registerCallback(cb, MAIN_HANDLER);
-                    trackedControllers.put(ctrl, cb);
+                    e.getKey().unregisterCallback(e.getValue());
                 } catch (Throwable ignored) {}
             }
+            trackedControllers.clear();
+
+            if (controllers != null) {
+                for (MediaController ctrl : controllers) {
+                    if (ctrl == null) continue;
+                    MediaController.Callback cb = new MediaController.Callback() {
+                        @Override
+                        public void onPlaybackStateChanged(@Nullable PlaybackState state) {
+                            evaluateActiveMedia();
+                        }
+
+                        @Override
+                        public void onMetadataChanged(@Nullable MediaMetadata metadata) {
+                            evaluateActiveMedia();
+                        }
+
+                        @Override
+                        public void onSessionDestroyed() {
+                            evaluateActiveMedia();
+                        }
+                    };
+                    try {
+                        ctrl.registerCallback(cb, MAIN_HANDLER);
+                        trackedControllers.put(ctrl, cb);
+                    } catch (Throwable ignored) {}
+                }
+            }
+            evaluateActiveMedia();
+        } catch (Throwable t) {
+            logWarn("rebuildMediaControllers warning: " + t.getMessage());
         }
-        evaluateActiveMedia();
     }
 
     private static void evaluateActiveMedia() {
-        DynamicIslandOverlayView view = overlayView;
-        if (view == null) return;
+        try {
+            DynamicIslandOverlayView view = overlayView;
+            if (view == null) return;
 
-        MediaController best = null;
-        for (MediaController c : trackedControllers.keySet()) {
-            PlaybackState ps = c.getPlaybackState();
-            if (ps != null && ps.getState() == PlaybackState.STATE_PLAYING) {
-                best = c;
-                break;
+            MediaController best = null;
+            for (MediaController c : trackedControllers.keySet()) {
+                PlaybackState ps = c.getPlaybackState();
+                if (ps != null && ps.getState() == PlaybackState.STATE_PLAYING) {
+                    best = c;
+                    break;
+                }
+                if (best == null && c.getMetadata() != null && ps != null
+                        && ps.getState() == PlaybackState.STATE_PAUSED) {
+                    best = c;
+                }
             }
-            if (best == null && c.getMetadata() != null && ps != null
-                    && ps.getState() == PlaybackState.STATE_PAUSED) {
-                best = c;
+
+            if (best == null) {
+                view.setMediaState(null);
+                return;
             }
+
+            MediaMetadata meta = best.getMetadata();
+            PlaybackState ps = best.getPlaybackState();
+            if (meta == null) {
+                view.setMediaState(null);
+                return;
+            }
+
+            DynamicIslandOverlayView.MediaPayload payload = new DynamicIslandOverlayView.MediaPayload();
+            payload.controller = best;
+            payload.packageName = best.getPackageName();
+            payload.sessionActivity = best.getSessionActivity();
+            CharSequence t = meta.getText(MediaMetadata.METADATA_KEY_TITLE);
+            if (TextUtils.isEmpty(t)) t = meta.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
+            CharSequence a = meta.getText(MediaMetadata.METADATA_KEY_ARTIST);
+            if (TextUtils.isEmpty(a)) a = meta.getText(MediaMetadata.METADATA_KEY_ALBUM);
+            payload.title = t != null ? t.toString() : "";
+            payload.artist = a != null ? a.toString() : "";
+            payload.durationMs = meta.getLong(MediaMetadata.METADATA_KEY_DURATION);
+
+            if (ps != null) {
+                payload.playing = (ps.getState() == PlaybackState.STATE_PLAYING
+                        || ps.getState() == PlaybackState.STATE_BUFFERING);
+                payload.positionMs = Math.max(0L, ps.getPosition());
+                payload.positionUpdateElapsedMs = ps.getLastPositionUpdateTime();
+                payload.playbackSpeed = ps.getPlaybackSpeed() > 0f ? ps.getPlaybackSpeed() : 1f;
+            }
+
+            Bitmap rawArt = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
+            if (rawArt == null) rawArt = meta.getBitmap(MediaMetadata.METADATA_KEY_ART);
+            if (rawArt == null) rawArt = meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
+
+            if (rawArt != null && !rawArt.isRecycled() && rawArt.getWidth() > 0 && rawArt.getHeight() > 0) {
+                payload.artwork = scaleDownBitmap(rawArt, 128);
+                payload.accentColor = extractVibrantColor(payload.artwork);
+            } else {
+                payload.accentColor = 0xFF32D74B;
+            }
+
+            view.setMediaState(payload);
+        } catch (Throwable t) {
+            logWarn("evaluateActiveMedia warning: " + t.getMessage());
         }
-
-        if (best == null) {
-            view.setMediaState(null);
-            return;
-        }
-
-        MediaMetadata meta = best.getMetadata();
-        PlaybackState ps = best.getPlaybackState();
-        if (meta == null) {
-            view.setMediaState(null);
-            return;
-        }
-
-        DynamicIslandOverlayView.MediaPayload payload = new DynamicIslandOverlayView.MediaPayload();
-        payload.controller = best;
-        payload.packageName = best.getPackageName();
-        payload.sessionActivity = best.getSessionActivity();
-        CharSequence t = meta.getText(MediaMetadata.METADATA_KEY_TITLE);
-        if (TextUtils.isEmpty(t)) t = meta.getText(MediaMetadata.METADATA_KEY_DISPLAY_TITLE);
-        CharSequence a = meta.getText(MediaMetadata.METADATA_KEY_ARTIST);
-        if (TextUtils.isEmpty(a)) a = meta.getText(MediaMetadata.METADATA_KEY_ALBUM);
-        payload.title = t != null ? t.toString() : "";
-        payload.artist = a != null ? a.toString() : "";
-        payload.durationMs = meta.getLong(MediaMetadata.METADATA_KEY_DURATION);
-
-        if (ps != null) {
-            payload.playing = (ps.getState() == PlaybackState.STATE_PLAYING
-                    || ps.getState() == PlaybackState.STATE_BUFFERING);
-            payload.positionMs = Math.max(0L, ps.getPosition());
-            payload.positionUpdateElapsedMs = ps.getLastPositionUpdateTime();
-            payload.playbackSpeed = ps.getPlaybackSpeed() > 0f ? ps.getPlaybackSpeed() : 1f;
-        }
-
-        Bitmap rawArt = meta.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART);
-        if (rawArt == null) rawArt = meta.getBitmap(MediaMetadata.METADATA_KEY_ART);
-        if (rawArt == null) rawArt = meta.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON);
-
-        if (rawArt != null && !rawArt.isRecycled() && rawArt.getWidth() > 0 && rawArt.getHeight() > 0) {
-            payload.artwork = scaleDownBitmap(rawArt, 128);
-            payload.accentColor = extractVibrantColor(payload.artwork);
-        } else {
-            payload.accentColor = 0xFF32D74B;
-        }
-
-        view.setMediaState(payload);
     }
 
-    private static Bitmap scaleDownBitmap(Bitmap src, int maxPx) {
-        int w = src.getWidth();
-        int h = src.getHeight();
-        if (w <= maxPx && h <= maxPx) {
-            return src;
+    @Nullable
+    private static Bitmap scaleDownBitmap(@Nullable Bitmap src, int maxPx) {
+        if (src == null || src.isRecycled()) return null;
+        try {
+            Bitmap sw = (src.getConfig() == Bitmap.Config.HARDWARE)
+                    ? src.copy(Bitmap.Config.ARGB_8888, false)
+                    : src;
+            if (sw == null || sw.isRecycled()) return null;
+            int w = sw.getWidth();
+            int h = sw.getHeight();
+            if (w <= maxPx && h <= maxPx) {
+                return sw;
+            }
+            float ratio = Math.min(maxPx / (float) w, maxPx / (float) h);
+            int nw = Math.max(1, Math.round(w * ratio));
+            int nh = Math.max(1, Math.round(h * ratio));
+            return Bitmap.createScaledBitmap(sw, nw, nh, true);
+        } catch (Throwable ignored) {
+            return null;
         }
-        float ratio = Math.min(maxPx / (float) w, maxPx / (float) h);
-        int nw = Math.max(1, Math.round(w * ratio));
-        int nh = Math.max(1, Math.round(h * ratio));
-        return Bitmap.createScaledBitmap(src, nw, nh, true);
     }
 
     private static int extractVibrantColor(@Nullable Bitmap bmp) {
-        if (bmp == null || bmp.isRecycled()) return 0xFF32D74B;
-        int w = bmp.getWidth();
-        int h = bmp.getHeight();
-        float bestScore = -1f;
-        int bestColor = 0xFF32D74B;
-        float[] hsv = new float[3];
+        if (bmp == null || bmp.isRecycled() || bmp.getConfig() == Bitmap.Config.HARDWARE) {
+            return 0xFF32D74B;
+        }
+        try {
+            int w = bmp.getWidth();
+            int h = bmp.getHeight();
+            float bestScore = -1f;
+            int bestColor = 0xFF32D74B;
+            float[] hsv = new float[3];
 
-        int stepX = Math.max(1, w / 6);
-        int stepY = Math.max(1, h / 6);
-        for (int y = stepY / 2; y < h; y += stepY) {
-            for (int x = stepX / 2; x < w; x += stepX) {
-                int c = bmp.getPixel(x, y);
-                if (Color.alpha(c) < 180) continue;
-                Color.colorToHSV(c, hsv);
-                float score = hsv[1] * 1.4f + hsv[2] * 0.6f;
-                if (hsv[2] > 0.25f && score > bestScore) {
-                    bestScore = score;
-                    bestColor = c;
+            int stepX = Math.max(1, w / 6);
+            int stepY = Math.max(1, h / 6);
+            for (int y = stepY / 2; y < h; y += stepY) {
+                for (int x = stepX / 2; x < w; x += stepX) {
+                    int c = bmp.getPixel(x, y);
+                    if (Color.alpha(c) < 180) continue;
+                    Color.colorToHSV(c, hsv);
+                    float score = hsv[1] * 1.4f + hsv[2] * 0.6f;
+                    if (hsv[2] > 0.25f && score > bestScore) {
+                        bestScore = score;
+                        bestColor = c;
+                    }
                 }
             }
+            Color.colorToHSV(bestColor, hsv);
+            hsv[1] = Math.max(0.55f, Math.min(0.95f, hsv[1]));
+            hsv[2] = Math.max(0.82f, hsv[2]);
+            return Color.HSVToColor(hsv);
+        } catch (Throwable ignored) {
+            return 0xFF32D74B;
         }
-        Color.colorToHSV(bestColor, hsv);
-        hsv[1] = Math.max(0.55f, Math.min(0.95f, hsv[1]));
-        hsv[2] = Math.max(0.82f, hsv[2]);
-        return Color.HSVToColor(hsv);
     }
 
     private static void hookNotificationListener(XposedModule module, ClassLoader classLoader) {
@@ -639,16 +673,20 @@ public final class DynamicIslandHook {
     @Nullable
     private static Bitmap drawableToBitmap(@Nullable Drawable d, int maxPx) {
         if (d == null) return null;
-        if (d instanceof BitmapDrawable bd && bd.getBitmap() != null && !bd.getBitmap().isRecycled()) {
-            return scaleDownBitmap(bd.getBitmap(), maxPx);
+        try {
+            if (d instanceof BitmapDrawable bd && bd.getBitmap() != null && !bd.getBitmap().isRecycled()) {
+                return scaleDownBitmap(bd.getBitmap(), maxPx);
+            }
+            int w = Math.min(maxPx, Math.max(1, d.getIntrinsicWidth() > 0 ? d.getIntrinsicWidth() : maxPx));
+            int h = Math.min(maxPx, Math.max(1, d.getIntrinsicHeight() > 0 ? d.getIntrinsicHeight() : maxPx));
+            Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
+            Canvas c = new Canvas(bmp);
+            d.setBounds(0, 0, w, h);
+            d.draw(c);
+            return bmp;
+        } catch (Throwable ignored) {
+            return null;
         }
-        int w = Math.min(maxPx, Math.max(1, d.getIntrinsicWidth() > 0 ? d.getIntrinsicWidth() : maxPx));
-        int h = Math.min(maxPx, Math.max(1, d.getIntrinsicHeight() > 0 ? d.getIntrinsicHeight() : maxPx));
-        Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        Canvas c = new Canvas(bmp);
-        d.setBounds(0, 0, w, h);
-        d.draw(c);
-        return bmp;
     }
 
     private static void startSystemEventBroadcasts(Context appCtx) {
@@ -671,90 +709,92 @@ public final class DynamicIslandHook {
             BroadcastReceiver receiver = new BroadcastReceiver() {
                 @Override
                 public void onReceive(Context context, Intent intent) {
-                    if (intent == null || intent.getAction() == null) return;
-                    DynamicIslandOverlayView view = overlayView;
-                    if (view == null) return;
-                    String lang = Locale.getDefault().getLanguage();
+                    try {
+                        if (intent == null || intent.getAction() == null) return;
+                        DynamicIslandOverlayView view = overlayView;
+                        if (view == null) return;
+                        String lang = Locale.getDefault().getLanguage();
 
-                    switch (intent.getAction()) {
-                        case Intent.ACTION_BATTERY_CHANGED -> {
-                            int lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
-                            int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
-                            int pct = (lvl >= 0 && scale > 0)
-                                    ? Math.max(0, Math.min(100, Math.round((lvl * 100f) / scale)))
-                                    : lastBatteryLevel;
-                            int plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
-                            int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
-                            boolean chargingNow = plugged != 0 || status == BatteryManager.BATTERY_STATUS_CHARGING;
+                        switch (intent.getAction()) {
+                            case Intent.ACTION_BATTERY_CHANGED -> {
+                                int lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
+                                int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
+                                int pct = (lvl >= 0 && scale > 0)
+                                        ? Math.max(0, Math.min(100, Math.round((lvl * 100f) / scale)))
+                                        : lastBatteryLevel;
+                                int plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0);
+                                int status = intent.getIntExtra(BatteryManager.EXTRA_STATUS, -1);
+                                boolean chargingNow = plugged != 0 || status == BatteryManager.BATTERY_STATUS_CHARGING;
 
-                            if (!initialBatterySeen) {
-                                initialBatterySeen = true;
+                                if (!initialBatterySeen) {
+                                    initialBatterySeen = true;
+                                    wasCharging = chargingNow;
+                                    lastBatteryLevel = pct;
+                                    return;
+                                }
+                                if (chargingNow && !wasCharging) {
+                                    String label = switch (lang) {
+                                        case "tr" -> "Şarj Oluyor";
+                                        case "ru" -> "Зарядка";
+                                        default -> "Charging";
+                                    };
+                                    view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_CHARGING, label, pct + "%", pct);
+                                } else if (!chargingNow && pct <= 20 && lastBatteryLevel > 20) {
+                                    String label = switch (lang) {
+                                        case "tr" -> "Düşük Pil";
+                                        case "ru" -> "Низкий заряд";
+                                        default -> "Low Battery";
+                                    };
+                                    view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_LOW_BATTERY, label, pct + "%", pct);
+                                }
                                 wasCharging = chargingNow;
                                 lastBatteryLevel = pct;
-                                return;
                             }
-                            if (chargingNow && !wasCharging) {
-                                String label = switch (lang) {
-                                    case "tr" -> "Şarj Oluyor";
-                                    case "ru" -> "Зарядка";
-                                    default -> "Charging";
-                                };
-                                view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_CHARGING, label, pct + "%", pct);
-                            } else if (!chargingNow && pct <= 20 && lastBatteryLevel > 20) {
-                                String label = switch (lang) {
-                                    case "tr" -> "Düşük Pil";
-                                    case "ru" -> "Низкий заряд";
-                                    default -> "Low Battery";
-                                };
-                                view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_LOW_BATTERY, label, pct + "%", pct);
+                            case AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                                int mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1);
+                                if (mode == -1 || mode == lastRingerMode) return;
+                                lastRingerMode = mode;
+                                if (mode == AudioManager.RINGER_MODE_SILENT) {
+                                    String s = "tr".equals(lang) ? "Sessiz" : ("ru".equals(lang) ? "Без звука" : "Silent");
+                                    view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_RINGER_SILENT, s, s, lastBatteryLevel);
+                                } else if (mode == AudioManager.RINGER_MODE_VIBRATE) {
+                                    String s = "tr".equals(lang) ? "Titreşim" : ("ru".equals(lang) ? "Вибрация" : "Vibrate");
+                                    view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_RINGER_VIBRATE, s, s, lastBatteryLevel);
+                                } else if (mode == AudioManager.RINGER_MODE_NORMAL) {
+                                    String s = "tr".equals(lang) ? "Zil" : ("ru".equals(lang) ? "Звонок" : "Ring");
+                                    view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_RINGER_NORMAL, s, s, lastBatteryLevel);
+                                }
                             }
-                            wasCharging = chargingNow;
-                            lastBatteryLevel = pct;
-                        }
-                        case AudioManager.RINGER_MODE_CHANGED_ACTION -> {
-                            int mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1);
-                            if (mode == -1 || mode == lastRingerMode) return;
-                            lastRingerMode = mode;
-                            if (mode == AudioManager.RINGER_MODE_SILENT) {
-                                String s = "tr".equals(lang) ? "Sessiz" : ("ru".equals(lang) ? "Без звука" : "Silent");
-                                view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_RINGER_SILENT, s, s, lastBatteryLevel);
-                            } else if (mode == AudioManager.RINGER_MODE_VIBRATE) {
-                                String s = "tr".equals(lang) ? "Titreşim" : ("ru".equals(lang) ? "Вибрация" : "Vibrate");
-                                view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_RINGER_VIBRATE, s, s, lastBatteryLevel);
-                            } else if (mode == AudioManager.RINGER_MODE_NORMAL) {
-                                String s = "tr".equals(lang) ? "Zil" : ("ru".equals(lang) ? "Звонок" : "Ring");
-                                view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_RINGER_NORMAL, s, s, lastBatteryLevel);
+                            case NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
+                                NotificationManager n = appCtx.getSystemService(NotificationManager.class);
+                                if (n == null) return;
+                                int f = n.getCurrentInterruptionFilter();
+                                if (f == lastDndFilter) return;
+                                lastDndFilter = f;
+                                boolean on = f != NotificationManager.INTERRUPTION_FILTER_ALL
+                                        && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
+                                if (on) {
+                                    String s = "tr".equals(lang) ? "Rahatsız Etmeyin" : ("ru".equals(lang) ? "Не беспокоить" : "Do Not Disturb");
+                                    view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_DND_ON, s, s, lastBatteryLevel);
+                                } else {
+                                    String s = "tr".equals(lang) ? "Odak Kapalı" : ("ru".equals(lang) ? "Фокус выкл." : "Focus Off");
+                                    view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_DND_OFF, s, s, lastBatteryLevel);
+                                }
                             }
-                        }
-                        case NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
-                            NotificationManager n = appCtx.getSystemService(NotificationManager.class);
-                            if (n == null) return;
-                            int f = n.getCurrentInterruptionFilter();
-                            if (f == lastDndFilter) return;
-                            lastDndFilter = f;
-                            boolean on = f != NotificationManager.INTERRUPTION_FILTER_ALL
-                                    && f != NotificationManager.INTERRUPTION_FILTER_UNKNOWN;
-                            if (on) {
-                                String s = "tr".equals(lang) ? "Rahatsız Etmeyin" : ("ru".equals(lang) ? "Не беспокоить" : "Do Not Disturb");
-                                view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_DND_ON, s, s, lastBatteryLevel);
-                            } else {
-                                String s = "tr".equals(lang) ? "Odak Kapalı" : ("ru".equals(lang) ? "Фокус выкл." : "Focus Off");
-                                view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_DND_OFF, s, s, lastBatteryLevel);
+                            case BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                                BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
+                                String name = "Bluetooth";
+                                if (dev != null) {
+                                    try {
+                                        String alias = dev.getAlias();
+                                        if (!TextUtils.isEmpty(alias)) name = alias;
+                                        else if (!TextUtils.isEmpty(dev.getName())) name = dev.getName();
+                                    } catch (Throwable ignored) {}
+                                }
+                                view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_BLUETOOTH, name, name, lastBatteryLevel);
                             }
                         }
-                        case BluetoothDevice.ACTION_ACL_CONNECTED -> {
-                            BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
-                            String name = "Bluetooth";
-                            if (dev != null) {
-                                try {
-                                    String alias = dev.getAlias();
-                                    if (!TextUtils.isEmpty(alias)) name = alias;
-                                    else if (!TextUtils.isEmpty(dev.getName())) name = dev.getName();
-                                } catch (Throwable ignored) {}
-                            }
-                            view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_BLUETOOTH, name, name, lastBatteryLevel);
-                        }
-                    }
+                    } catch (Throwable ignored) {}
                 }
             };
             appCtx.registerReceiver(receiver, filter, Context.RECEIVER_EXPORTED);

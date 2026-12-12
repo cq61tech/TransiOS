@@ -84,6 +84,19 @@ class TransiOSApp : Application() {
         updateConfig { it.copy(watchdogResetToken = System.currentTimeMillis(), masterEnabled = true) }
     }
 
+    fun prepareManualRestart() {
+        localStatePrefs.edit().putBoolean(TransiOSPrefs.KEY_WATCHDOG_TRIPPED, false).apply()
+        _watchdogTripped.value = false
+        updateConfig { it.copy(watchdogResetToken = System.currentTimeMillis()) }
+    }
+
+    fun syncWatchdogPausedFromDisk(paused: Boolean) {
+        if (paused && !_watchdogTripped.value) {
+            localStatePrefs.edit().putBoolean(TransiOSPrefs.KEY_WATCHDOG_TRIPPED, true).apply()
+            _watchdogTripped.value = true
+        }
+    }
+
     companion object {
         @Volatile
         var instance: TransiOSApp? = null

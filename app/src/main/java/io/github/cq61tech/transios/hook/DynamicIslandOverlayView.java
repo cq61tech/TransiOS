@@ -220,8 +220,6 @@ public final class DynamicIslandOverlayView extends View implements Choreographe
         targetH = animH;
         targetCorner = animCorner;
 
-        setLayerType(LAYER_TYPE_HARDWARE, null);
-
         gestureDetector = new GestureDetector(context, new GestureDetector.SimpleOnGestureListener() {
             @Override
             public boolean onDown(@NonNull MotionEvent e) {
@@ -273,29 +271,35 @@ public final class DynamicIslandOverlayView extends View implements Choreographe
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
-        attachTouchableRegionListener();
-        scheduleFrame();
+        try {
+            attachTouchableRegionListener();
+            scheduleFrame();
+        } catch (Throwable ignored) {}
     }
 
     @Override
     protected void onDetachedFromWindow() {
-        detachTouchableRegionListener();
-        unscheduleFrame();
-        mainHandler.removeCallbacks(autoCollapseRunnable);
+        try {
+            detachTouchableRegionListener();
+            unscheduleFrame();
+            mainHandler.removeCallbacks(autoCollapseRunnable);
+        } catch (Throwable ignored) {}
         super.onDetachedFromWindow();
     }
 
     @Override
     protected void onConfigurationChanged(Configuration newConfig) {
         super.onConfigurationChanged(newConfig);
-        boolean nextLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE;
-        if (nextLandscape != isLandscape) {
-            isLandscape = nextLandscape;
-            if (isLandscape && expanded) {
-                setExpandedInternal(false, MODE_IDLE);
+        try {
+            boolean nextLandscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE;
+            if (nextLandscape != isLandscape) {
+                isLandscape = nextLandscape;
+                if (isLandscape && expanded) {
+                    setExpandedInternal(false, MODE_IDLE);
+                }
+                recomputeTargets();
             }
-            recomputeTargets();
-        }
+        } catch (Throwable ignored) {}
     }
 
     private void attachTouchableRegionListener() {
@@ -314,14 +318,32 @@ public final class DynamicIslandOverlayView extends View implements Choreographe
             touchableRegionField.setAccessible(true);
 
             InvocationHandler handler = (proxy, method, args) -> {
-                if ("onComputeInternalInsets".equals(method.getName()) && args != null && args.length == 1) {
-                    Object info = args[0];
-                    setTouchableInsets.invoke(info, regionMode);
-                    Region region = (Region) touchableRegionField.get(info);
-                    if (region != null) {
-                        populateTouchableRegion(region);
-                    }
+                String mName = method.getName();
+                if ("equals".equals(mName)) {
+                    return args != null && args.length == 1 && proxy == args[0];
                 }
+                if ("hashCode".equals(mName)) {
+                    return System.identityHashCode(proxy);
+                }
+                if ("toString".equals(mName)) {
+                    return "TransiOSDynamicIslandInsetsListener";
+                }
+                try {
+                    if ("onComputeInternalInsets".equals(mName) && args != null && args.length == 1) {
+                        Object info = args[0];
+                        setTouchableInsets.invoke(info, regionMode);
+                        Region region = (Region) touchableRegionField.get(info);
+                        if (region != null) {
+                            populateTouchableRegion(region);
+                        }
+                    }
+                } catch (Throwable ignored) {}
+                Class<?> rt = method.getReturnType();
+                if (rt == boolean.class) return false;
+                if (rt == int.class) return 0;
+                if (rt == long.class) return 0L;
+                if (rt == float.class) return 0f;
+                if (rt == double.class) return 0.0;
                 return null;
             };
             internalInsetsListenerProxy = Proxy.newProxyInstance(
@@ -633,64 +655,66 @@ public final class DynamicIslandOverlayView extends View implements Choreographe
     @Override
     public void doFrame(long frameTimeNanos) {
         frameScheduled = false;
-        float dt = (lastFrameNanos == 0L)
-                ? (1f / 60f)
-                : Math.min(0.032f, Math.max(0.001f, (frameTimeNanos - lastFrameNanos) / 1_000_000_000f));
-        lastFrameNanos = frameTimeNanos;
+        try {
+            float dt = (lastFrameNanos == 0L)
+                    ? (1f / 60f)
+                    : Math.min(0.032f, Math.max(0.001f, (frameTimeNanos - lastFrameNanos) / 1_000_000_000f));
+            lastFrameNanos = frameTimeNanos;
 
-        float stiffness = expanded ? 340f : 390f;
-        float damping = 2f * 0.76f * (float) Math.sqrt(stiffness);
+            float stiffness = expanded ? 340f : 390f;
+            float damping = 2f * 0.76f * (float) Math.sqrt(stiffness);
 
-        float[] wStep = stepSpring(animW, velW, targetW, stiffness, damping, dt);
-        animW = Math.max(dp(18), wStep[0]);
-        velW = wStep[1];
+            float[] wStep = stepSpring(animW, velW, targetW, stiffness, damping, dt);
+            animW = Math.max(dp(18), wStep[0]);
+            velW = wStep[1];
 
-        float[] hStep = stepSpring(animH, velH, targetH, stiffness, damping, dt);
-        animH = Math.max(dp(14), hStep[0]);
-        velH = hStep[1];
+            float[] hStep = stepSpring(animH, velH, targetH, stiffness, damping, dt);
+            animH = Math.max(dp(14), hStep[0]);
+            velH = hStep[1];
 
-        float[] cStep = stepSpring(animCorner, velCorner, targetCorner, stiffness, damping, dt);
-        animCorner = Math.max(dp(7), cStep[0]);
-        velCorner = cStep[1];
+            float[] cStep = stepSpring(animCorner, velCorner, targetCorner, stiffness, damping, dt);
+            animCorner = Math.max(dp(7), cStep[0]);
+            velCorner = cStep[1];
 
-        float[] sStep = stepSpring(animScale, velScale, targetScale, 420f, 2f * 0.80f * (float) Math.sqrt(420f), dt);
-        animScale = Math.max(0f, sStep[0]);
-        velScale = sStep[1];
+            float[] sStep = stepSpring(animScale, velScale, targetScale, 420f, 2f * 0.80f * (float) Math.sqrt(420f), dt);
+            animScale = Math.max(0f, sStep[0]);
+            velScale = sStep[1];
 
-        float[] dStep = stepSpring(animDetachedScale, velDetached, targetDetachedScale, 360f, 2f * 0.68f * (float) Math.sqrt(360f), dt);
-        animDetachedScale = Math.max(0f, dStep[0]);
-        velDetached = dStep[1];
+            float[] dStep = stepSpring(animDetachedScale, velDetached, targetDetachedScale, 360f, 2f * 0.68f * (float) Math.sqrt(360f), dt);
+            animDetachedScale = Math.max(0f, dStep[0]);
+            velDetached = dStep[1];
 
-        animAlpha += (targetAlpha - animAlpha) * Math.min(1f, dt * 18f);
-        if (Math.abs(targetAlpha - animAlpha) < 0.005f) {
-            animAlpha = targetAlpha;
-        }
+            animAlpha += (targetAlpha - animAlpha) * Math.min(1f, dt * 18f);
+            if (Math.abs(targetAlpha - animAlpha) < 0.005f) {
+                animAlpha = targetAlpha;
+            }
 
-        invalidate();
+            invalidate();
 
-        int mode = resolveActiveMode();
-        boolean springSettled = Math.abs(targetW - animW) < 0.35f && Math.abs(velW) < 2f
-                && Math.abs(targetH - animH) < 0.35f && Math.abs(velH) < 2f
-                && Math.abs(targetScale - animScale) < 0.008f && Math.abs(velScale) < 0.05f
-                && Math.abs(targetDetachedScale - animDetachedScale) < 0.008f && Math.abs(velDetached) < 0.05f
-                && Math.abs(targetAlpha - animAlpha) < 0.01f;
+            int mode = resolveActiveMode();
+            boolean springSettled = Math.abs(targetW - animW) < 0.35f && Math.abs(velW) < 2f
+                    && Math.abs(targetH - animH) < 0.35f && Math.abs(velH) < 2f
+                    && Math.abs(targetScale - animScale) < 0.008f && Math.abs(velScale) < 0.05f
+                    && Math.abs(targetDetachedScale - animDetachedScale) < 0.008f && Math.abs(velDetached) < 0.05f
+                    && Math.abs(targetAlpha - animAlpha) < 0.01f;
 
-        boolean continuousAnim = isRecordingCircleVisible()
-                || mode == MODE_EXPANDED_RECORD
-                || ((mode == MODE_COMPACT_MEDIA || mode == MODE_EXPANDED_MEDIA)
-                && currentMedia != null && currentMedia.playing);
+            boolean continuousAnim = isRecordingCircleVisible()
+                    || mode == MODE_EXPANDED_RECORD
+                    || ((mode == MODE_COMPACT_MEDIA || mode == MODE_EXPANDED_MEDIA)
+                    && currentMedia != null && currentMedia.playing);
 
-        if (!springSettled || continuousAnim) {
-            frameScheduled = true;
-            Choreographer.getInstance().postFrameCallback(this);
-        } else {
-            animW = targetW;
-            animH = targetH;
-            animCorner = targetCorner;
-            animScale = targetScale;
-            animDetachedScale = targetDetachedScale;
-            lastFrameNanos = 0L;
-        }
+            if (!springSettled || continuousAnim) {
+                frameScheduled = true;
+                Choreographer.getInstance().postFrameCallback(this);
+            } else {
+                animW = targetW;
+                animH = targetH;
+                animCorner = targetCorner;
+                animScale = targetScale;
+                animDetachedScale = targetDetachedScale;
+                lastFrameNanos = 0L;
+            }
+        } catch (Throwable ignored) {}
     }
 
     private static float[] stepSpring(
@@ -746,57 +770,59 @@ public final class DynamicIslandOverlayView extends View implements Choreographe
     @Override
     protected void onDraw(@NonNull Canvas canvas) {
         super.onDraw(canvas);
-        if (!isMasterAndIslandEnabled()) return;
+        try {
+            if (!isMasterAndIslandEnabled()) return;
 
-        updateGeometryRects();
-        int mode = resolveActiveMode();
+            updateGeometryRects();
+            int mode = resolveActiveMode();
 
-        if (animAlpha > 0.02f && mode != MODE_HIDDEN) {
-            int save = canvas.save();
-            int alphaInt = Math.max(0, Math.min(255, Math.round(animAlpha * 255f)));
+            if (animAlpha > 0.02f && mode != MODE_HIDDEN) {
+                int save = canvas.save();
+                int alphaInt = Math.max(0, Math.min(255, Math.round(animAlpha * 255f)));
 
-            capsulePaint.setColor(Color.argb(alphaInt, 0, 0, 0));
-            float r = Math.min(animCorner, Math.min(mainRect.width(), mainRect.height()) / 2f);
-            canvas.drawRoundRect(mainRect, r, r, capsulePaint);
+                capsulePaint.setColor(Color.argb(alphaInt, 0, 0, 0));
+                float r = Math.min(animCorner, Math.min(mainRect.width(), mainRect.height()) / 2f);
+                canvas.drawRoundRect(mainRect, r, r, capsulePaint);
 
-            rimPaint.setStrokeWidth(dp(expanded ? 0.95f : 0.65f));
-            rimPaint.setShader(new LinearGradient(
-                    mainRect.left,
-                    mainRect.top,
-                    mainRect.right,
-                    mainRect.bottom,
-                    new int[]{
-                            Color.argb(Math.round(alphaInt * (expanded ? 0.30f : 0.14f)), 255, 255, 255),
-                            Color.argb(Math.round(alphaInt * 0.05f), 255, 255, 255),
-                            Color.argb(Math.round(alphaInt * (expanded ? 0.18f : 0.09f)), 255, 255, 255)
-                    },
-                    new float[]{0f, 0.5f, 1f},
-                    Shader.TileMode.CLAMP
-            ));
-            RectF strokeRect = new RectF(mainRect);
-            strokeRect.inset(dp(0.4f), dp(0.4f));
-            canvas.drawRoundRect(strokeRect, r, r, rimPaint);
-            rimPaint.setShader(null);
+                rimPaint.setStrokeWidth(dp(expanded ? 0.95f : 0.65f));
+                rimPaint.setShader(new LinearGradient(
+                        mainRect.left,
+                        mainRect.top,
+                        mainRect.right,
+                        mainRect.bottom,
+                        new int[]{
+                                Color.argb(Math.round(alphaInt * (expanded ? 0.30f : 0.14f)), 255, 255, 255),
+                                Color.argb(Math.round(alphaInt * 0.05f), 255, 255, 255),
+                                Color.argb(Math.round(alphaInt * (expanded ? 0.18f : 0.09f)), 255, 255, 255)
+                        },
+                        new float[]{0f, 0.5f, 1f},
+                        Shader.TileMode.CLAMP
+                ));
+                RectF strokeRect = new RectF(mainRect);
+                strokeRect.inset(dp(0.4f), dp(0.4f));
+                canvas.drawRoundRect(strokeRect, r, r, rimPaint);
+                rimPaint.setShader(null);
 
-            Path clip = new Path();
-            clip.addRoundRect(mainRect, r, r, Path.Direction.CW);
-            canvas.clipPath(clip);
+                Path clip = new Path();
+                clip.addRoundRect(mainRect, r, r, Path.Direction.CW);
+                canvas.clipPath(clip);
 
-            switch (mode) {
-                case MODE_IDLE -> drawIdleContent(canvas);
-                case MODE_COMPACT_MEDIA -> drawCompactMedia(canvas);
-                case MODE_COMPACT_NOTIF -> drawCompactNotif(canvas);
-                case MODE_SYSTEM_EVENT -> drawSystemEvent(canvas);
-                case MODE_EXPANDED_MEDIA -> drawExpandedMedia(canvas);
-                case MODE_EXPANDED_NOTIF -> drawExpandedNotif(canvas);
-                case MODE_EXPANDED_RECORD -> drawExpandedRecording(canvas);
+                switch (mode) {
+                    case MODE_IDLE -> drawIdleContent(canvas);
+                    case MODE_COMPACT_MEDIA -> drawCompactMedia(canvas);
+                    case MODE_COMPACT_NOTIF -> drawCompactNotif(canvas);
+                    case MODE_SYSTEM_EVENT -> drawSystemEvent(canvas);
+                    case MODE_EXPANDED_MEDIA -> drawExpandedMedia(canvas);
+                    case MODE_EXPANDED_NOTIF -> drawExpandedNotif(canvas);
+                    case MODE_EXPANDED_RECORD -> drawExpandedRecording(canvas);
+                }
+                canvas.restoreToCount(save);
             }
-            canvas.restoreToCount(save);
-        }
 
-        if (animDetachedScale > 0.03f && !detachedRect.isEmpty()) {
-            drawDetachedRecordingCircle(canvas);
-        }
+            if (animDetachedScale > 0.03f && !detachedRect.isEmpty()) {
+                drawDetachedRecordingCircle(canvas);
+            }
+        } catch (Throwable ignored) {}
     }
 
     private void drawDetachedRecordingCircle(Canvas canvas) {
@@ -1351,23 +1377,27 @@ public final class DynamicIslandOverlayView extends View implements Choreographe
     @SuppressLint("ClickableViewAccessibility")
     @Override
     public boolean onTouchEvent(MotionEvent event) {
-        if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
-            if (expanded) {
-                setExpandedInternal(false, MODE_IDLE);
-            }
-            return false;
-        }
-        if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
-            touchDownX = event.getX();
-            touchDownY = event.getY();
-            if (!isPointInsideInteractiveArea(touchDownX, touchDownY)) {
+        try {
+            if (event.getActionMasked() == MotionEvent.ACTION_OUTSIDE) {
                 if (expanded) {
                     setExpandedInternal(false, MODE_IDLE);
                 }
                 return false;
             }
+            if (event.getActionMasked() == MotionEvent.ACTION_DOWN) {
+                touchDownX = event.getX();
+                touchDownY = event.getY();
+                if (!isPointInsideInteractiveArea(touchDownX, touchDownY)) {
+                    if (expanded) {
+                        setExpandedInternal(false, MODE_IDLE);
+                    }
+                    return false;
+                }
+            }
+            return gestureDetector.onTouchEvent(event) || super.onTouchEvent(event);
+        } catch (Throwable ignored) {
+            return false;
         }
-        return gestureDetector.onTouchEvent(event) || super.onTouchEvent(event);
     }
 
     private void handleTap(float x, float y) {

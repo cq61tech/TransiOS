@@ -6,6 +6,8 @@ import java.io.InputStreamReader;
 import java.util.concurrent.TimeUnit;
 
 public final class RootShell {
+    private static final String WATCHDOG_FILE = "/data/user_de/0/com.android.systemui/cache/transios_watchdog.dat";
+
     private RootShell() {}
 
     public static boolean checkRootAccess() {
@@ -18,10 +20,7 @@ public final class RootShell {
                 os.flush();
             }
             boolean finished = process.waitFor(8, TimeUnit.SECONDS);
-            if (!finished) {
-                return false;
-            }
-            if (process.exitValue() != 0) {
+            if (!finished || process.exitValue() != 0) {
                 return false;
             }
             try (BufferedReader reader = new BufferedReader(new InputStreamReader(process.getInputStream()))) {
@@ -42,9 +41,14 @@ public final class RootShell {
         }
     }
 
+    public static boolean isWatchdogPausedOnDisk() {
+        return runAsRoot("grep -q '^PAUSED:' " + WATCHDOG_FILE);
+    }
+
     public static boolean restartSystemUI() {
         return runAsRoot(
-                "killall com.android.systemui 2>/dev/null || pkill -f com.android.systemui 2>/dev/null || kill -9 $(pidof com.android.systemui)"
+                "rm -f " + WATCHDOG_FILE + "; "
+                        + "killall com.android.systemui 2>/dev/null || pkill -f com.android.systemui 2>/dev/null || kill -9 $(pidof com.android.systemui)"
         );
     }
 

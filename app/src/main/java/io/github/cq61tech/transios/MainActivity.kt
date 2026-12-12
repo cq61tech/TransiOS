@@ -100,8 +100,12 @@ private fun TransiOSRoot(app: TransiOSApp) {
     val verifyRoot: () -> Unit = {
         scope.launch(Dispatchers.IO) {
             val ok = RootShell.checkRootAccess()
+            val pausedOnDisk = if (ok) RootShell.isWatchdogPausedOnDisk() else false
             withContext(Dispatchers.Main) {
                 rootGranted = ok
+                if (pausedOnDisk) {
+                    app.syncWatchdogPausedFromDisk(true)
+                }
             }
         }
     }
@@ -112,8 +116,19 @@ private fun TransiOSRoot(app: TransiOSApp) {
 
     DisposableEffect(lifecycleOwner) {
         val observer = LifecycleEventObserver { _, event ->
-            if (event == Lifecycle.Event.ON_RESUME && rootGranted == false) {
-                verifyRoot()
+            if (event == Lifecycle.Event.ON_RESUME) {
+                if (rootGranted == false) {
+                    verifyRoot()
+                } else if (rootGranted == true) {
+                    scope.launch(Dispatchers.IO) {
+                        val paused = RootShell.isWatchdogPausedOnDisk()
+                        if (paused) {
+                            withContext(Dispatchers.Main) {
+                                app.syncWatchdogPausedFromDisk(true)
+                            }
+                        }
+                    }
+                }
             }
         }
         lifecycleOwner.lifecycle.addObserver(observer)
@@ -182,6 +197,7 @@ private fun TransiOSRoot(app: TransiOSApp) {
     )
 
     val restartUi: () -> Unit = {
+        app.prepareManualRestart()
         scope.launch(Dispatchers.IO) {
             val ok = RootShell.restartSystemUI()
             withContext(Dispatchers.Main) {
