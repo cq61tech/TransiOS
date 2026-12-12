@@ -2,6 +2,7 @@ package io.github.cq61tech.transios.hook;
 
 import android.annotation.SuppressLint;
 import android.app.AppOpsManager;
+import android.app.KeyguardManager;
 import android.app.Notification;
 import android.app.NotificationManager;
 import android.bluetooth.BluetoothDevice;
@@ -16,6 +17,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.PixelFormat;
+import android.graphics.drawable.AdaptiveIconDrawable;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.Icon;
@@ -29,6 +31,7 @@ import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.os.SystemClock;
+import android.os.UserHandle;
 import android.service.notification.NotificationListenerService;
 import android.service.notification.StatusBarNotification;
 import android.text.TextUtils;
@@ -59,6 +62,8 @@ public final class DynamicIslandHook {
     private static final String STATUS_BAR_VIEW_CLASS = "com.android.systemui.statusbar.phone.PhoneStatusBarView";
     private static final String CLOCK_CLASS = "com.android.systemui.statusbar.policy.Clock";
     private static final String NOTIF_LISTENER_CLASS = "com.android.systemui.statusbar.NotificationListener";
+    private static final String RECORDING_CONTROLLER_CLASS = "com.android.systemui.screenrecord.RecordingController";
+    private static final String RECORDING_SERVICE_CLASS = "com.android.systemui.screenrecord.RecordingService";
     private static final String OP_PROJECT_MEDIA = "android:project_media";
 
     private static final int TYPE_NAVIGATION_BAR_PANEL = 2024;
@@ -82,11 +87,19 @@ public final class DynamicIslandHook {
 
     private static final Set<String> activeScreenProjections =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static final Set<String> activeRecordNotifKeys =
+            Collections.newSetFromMap(new ConcurrentHashMap<>());
+    private static volatile boolean controllerRecordingActive = false;
+    private static volatile boolean serviceRecordingActive = false;
+    private static volatile boolean mergedRecordingActive = false;
+    private static volatile long screenRecordStartElapsed = 0L;
+
     private static final Set<String> activeCameraOps =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
     private static final Set<String> activeMicOps =
             Collections.newSetFromMap(new ConcurrentHashMap<>());
-    private static volatile long screenRecordStartElapsed = 0L;
+
+    private static final Map<String, Bitmap> appIconCache = new ConcurrentHashMap<>();
 
     private static final Map<MediaController, MediaController.Callback> trackedControllers = new HashMap<>();
     private static volatile boolean initialBatterySeen = false;
@@ -125,6 +138,7 @@ public final class DynamicIslandHook {
 
         hookBootstrapViews(module, classLoader);
         hookNotificationListener(module, classLoader);
+        hookScreenRecordingSources(module, classLoader);
     }
 
     private static void logInfo(String msg) {
@@ -192,13 +206,118 @@ public final class DynamicIslandHook {
         }
     }
 
+    private static void hookScreenRecordingSources(XposedModule module, ClassLoader classLoader) {
+        try {
+            Class<?> ctrlClass = Class.forName(RECORDING_CONTROLLER_CLASS, false, classLoader);
+            int hooked = 0;
+            for (Method m : ctrlClass.getDeclaredMethods()) {
+                String name = m.getName();
+                Class<?>[] params = m.getParameterTypes();
+                if ("updateState".equals(name) && params.length == 1 && params[0] == boolean.class) {
+                    module.hook(m).intercept(chain -> {
+                        Object res = chain.proceed();
+                        try {
+                            Object[] args = chain.getArgs().toArray();
+                            if (args.length == 1 && args[0] instanceof Boolean active) {
+                                controllerRecordingActive = active;
+                                syncScreenRecordingState();
+                            }
+                        } catch (Throwable ignored) {}
+                        return res;
+                    });
+                    hooked++;
+                } else if ("stopRecording".equals(name)) {
+                    module.hook(m).intercept(chain -> {
+                        Object res = chain.proceed();
+                        try {
+                            controllerRecordingActive = false;
+                            serviceRecordingActive = false;
+                            syncScreenRecordingState();
+                        } catch (Throwable ignored) {}
+                        return res;
+                    });
+                    hooked++;
+                }
+            }
+            if (hooked > 0) {
+                logInfo("Hooked RecordingController methods: " + hooked);
+            }
+        } catch (Throwable ignored) {}
+
+        try {
+            Class<?> svcClass = Class.forName(RECORDING_SERVICE_CLASS, false, classLoader);
+            int hooked = 0;
+            for (Method m : svcClass.getDeclaredMethods()) {
+                String name = m.getName();
+                if ("onStartCommand".equals(name) && m.getParameterCount() == 3) {
+                    module.hook(m).intercept(chain -> {
+                        Object res = chain.proceed();
+                        try {
+                            Object[] args = chain.getArgs().toArray();
+                            if (args.length >= 1 && args[0] instanceof Intent intent) {
+                                String action = intent.getAction();
+                                if (action != null) {
+                                    String upper = action.toUpperCase(Locale.ROOT);
+                                    if (upper.contains("STOP")) {
+                                        serviceRecordingActive = false;
+                                        controllerRecordingActive = false;
+                                        syncScreenRecordingState();
+                                    } else if (upper.contains("START")) {
+                                        serviceRecordingActive = true;
+                                        syncScreenRecordingState();
+                                    }
+                                }
+                            }
+                        } catch (Throwable ignored) {}
+                        return res;
+                    });
+                    hooked++;
+                } else if ("onDestroy".equals(name) && m.getParameterCount() == 0) {
+                    module.hook(m).intercept(chain -> {
+                        Object res = chain.proceed();
+                        try {
+                            serviceRecordingActive = false;
+                            controllerRecordingActive = false;
+                            syncScreenRecordingState();
+                        } catch (Throwable ignored) {}
+                        return res;
+                    });
+                    hooked++;
+                }
+            }
+            if (hooked > 0) {
+                logInfo("Hooked RecordingService methods: " + hooked);
+            }
+        } catch (Throwable ignored) {}
+    }
+
+    private static void syncScreenRecordingState() {
+        boolean nowRecording = !activeScreenProjections.isEmpty()
+                || !activeRecordNotifKeys.isEmpty()
+                || controllerRecordingActive
+                || serviceRecordingActive;
+        if (nowRecording && !mergedRecordingActive) {
+            screenRecordStartElapsed = SystemClock.elapsedRealtime();
+        }
+        mergedRecordingActive = nowRecording;
+        long startTs = screenRecordStartElapsed;
+        MAIN_HANDLER.post(() -> {
+            try {
+                DynamicIslandOverlayView v = overlayView;
+                if (v != null) {
+                    v.setScreenRecordingState(nowRecording, startTs);
+                }
+            } catch (Throwable ignored) {}
+        });
+    }
+
     private static void attachOverlayWindow(Context uiContext) {
         try {
             WindowManager wm = uiContext.getSystemService(WindowManager.class);
             if (wm == null) return;
 
             float density = uiContext.getResources().getDisplayMetrics().density;
-            int winHeight = Math.round(215f * density);
+            int winHeight = Math.round(280f * density);
 
             DynamicIslandOverlayView view = new DynamicIslandOverlayView(
                     uiContext,
@@ -241,6 +360,13 @@ public final class DynamicIslandHook {
                     overlayLp = lp;
                     overlayView = view;
                     overlayAttached = true;
+                    KeyguardManager km = uiContext.getSystemService(KeyguardManager.class);
+                    if (km != null) {
+                        view.setKeyguardLocked(km.isKeyguardLocked());
+                    }
+                    if (mergedRecordingActive) {
+                        view.setScreenRecordingState(true, screenRecordStartElapsed);
+                    }
                     logInfo("Dynamic Island overlay attached with windowType=" + winType);
                     return;
                 } catch (Throwable ignored) {}
@@ -288,17 +414,9 @@ public final class DynamicIslandHook {
                 try {
                     String token = uid + ":" + packageName;
                     if (OP_PROJECT_MEDIA.equals(op)) {
-                        boolean wasEmpty = activeScreenProjections.isEmpty();
                         if (active) activeScreenProjections.add(token);
                         else activeScreenProjections.remove(token);
-                        boolean nowRecording = !activeScreenProjections.isEmpty();
-                        if (wasEmpty && nowRecording) {
-                            screenRecordStartElapsed = SystemClock.elapsedRealtime();
-                        }
-                        DynamicIslandOverlayView v = overlayView;
-                        if (v != null) {
-                            v.setScreenRecordingState(nowRecording, screenRecordStartElapsed);
-                        }
+                        syncScreenRecordingState();
                     } else if (AppOpsManager.OPSTR_CAMERA.equals(op)) {
                         if (active) activeCameraOps.add(token);
                         else activeCameraOps.remove(token);
@@ -438,6 +556,12 @@ public final class DynamicIslandHook {
             } else {
                 payload.accentColor = 0xFF32D74B;
             }
+            if (hostContext != null && !TextUtils.isEmpty(payload.packageName)) {
+                payload.appIcon = loadAppIconBitmap(hostContext, payload.packageName, null, 64);
+                if (payload.artwork == null && payload.appIcon != null) {
+                    payload.accentColor = extractVibrantColor(payload.appIcon);
+                }
+            }
 
             view.setMediaState(payload);
         } catch (Throwable t) {
@@ -528,6 +652,9 @@ public final class DynamicIslandHook {
                             Object[] args = chain.getArgs().toArray();
                             if (args[0] instanceof StatusBarNotification sbn) {
                                 String key = sbn.getKey();
+                                if (key != null && activeRecordNotifKeys.remove(key)) {
+                                    syncScreenRecordingState();
+                                }
                                 MAIN_HANDLER.post(() -> {
                                     DynamicIslandOverlayView v = overlayView;
                                     if (v != null) v.removeNotification(key);
@@ -545,10 +672,74 @@ public final class DynamicIslandHook {
         }
     }
 
+    private static boolean isActiveScreenRecordNotification(StatusBarNotification sbn) {
+        try {
+            Notification n = sbn.getNotification();
+            if (n == null) return false;
+            boolean ongoing = !sbn.isClearable()
+                    || (n.flags & Notification.FLAG_ONGOING_EVENT) != 0
+                    || (n.flags & Notification.FLAG_FOREGROUND_SERVICE) != 0;
+            if (!ongoing) return false;
+            if (Notification.CATEGORY_CALL.equals(n.category)) return false;
+
+            Bundle extras = n.extras;
+            boolean indeterminate = extras != null
+                    && extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false);
+            if (indeterminate) return false;
+
+            String pkg = sbn.getPackageName();
+            String ch = n.getChannelId() != null ? n.getChannelId().toLowerCase(Locale.ROOT) : "";
+            boolean isRecChannel = (ch.contains("screen_record") || ch.contains("screenrecord"))
+                    && !ch.contains("saved");
+            boolean hasChrono = extras != null
+                    && extras.getBoolean(Notification.EXTRA_SHOW_CHRONOMETER, false);
+
+            if ("com.android.systemui".equals(pkg)) {
+                if (isRecChannel || hasChrono) {
+                    return true;
+                }
+                String tag = sbn.getTag() != null ? sbn.getTag().toLowerCase(Locale.ROOT) : "";
+                if (tag.contains("screen_record") || tag.contains("screenrecord")) {
+                    return true;
+                }
+            }
+            return isRecChannel;
+        } catch (Throwable ignored) {
+            return false;
+        }
+    }
+
+    private static boolean isPackageBlocked(SharedPreferences prefs, String pkg) {
+        if (TextUtils.isEmpty(pkg)) return false;
+        String raw = prefs.getString(TransiOSPrefs.KEY_DI_NOTIF_BLOCKED_PKGS, "");
+        if (TextUtils.isEmpty(raw)) return false;
+        String[] parts = raw.split(",");
+        for (String p : parts) {
+            if (pkg.equals(p.trim())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     private static void handleNotificationPosted(
             StatusBarNotification sbn,
             @Nullable NotificationListenerService.RankingMap rankingMap
     ) {
+        Notification n = sbn.getNotification();
+        if (n == null) return;
+
+        String sbnKey = sbn.getKey();
+        if (isActiveScreenRecordNotification(sbn)) {
+            if (sbnKey != null) {
+                activeRecordNotifKeys.add(sbnKey);
+                syncScreenRecordingState();
+            }
+            return;
+        } else if (sbnKey != null && activeRecordNotifKeys.remove(sbnKey)) {
+            syncScreenRecordingState();
+        }
+
         SharedPreferences prefs = activePrefs;
         Context ctx = hostContext;
         if (prefs == null || ctx == null) return;
@@ -558,9 +749,10 @@ public final class DynamicIslandHook {
             return;
         }
 
-        Notification n = sbn.getNotification();
-        if (n == null) return;
         if ((n.flags & Notification.FLAG_GROUP_SUMMARY) != 0) return;
+
+        String pkg = sbn.getPackageName();
+        if (isPackageBlocked(prefs, pkg)) return;
 
         Bundle extras = n.extras;
         if (extras != null && extras.containsKey(Notification.EXTRA_MEDIA_SESSION)) {
@@ -571,7 +763,7 @@ public final class DynamicIslandHook {
         if (!sbn.isClearable() && !isCall) {
             return;
         }
-        if ("com.android.systemui".equals(sbn.getPackageName()) && !isCall) {
+        if ("com.android.systemui".equals(pkg) && !isCall) {
             String ch = n.getChannelId();
             if (ch != null && (ch.contains("screen_record") || ch.contains("Alert"))) {
                 return;
@@ -581,17 +773,19 @@ public final class DynamicIslandHook {
         int importance = NotificationManager.IMPORTANCE_DEFAULT;
         if (rankingMap != null) {
             NotificationListenerService.Ranking ranking = new NotificationListenerService.Ranking();
-            if (rankingMap.getRanking(sbn.getKey(), ranking)) {
+            if (rankingMap.getRanking(sbnKey, ranking)) {
                 importance = ranking.getImportance();
                 if (ranking.isSuspended()) return;
             }
         }
 
-        boolean highAlert = isCall
+        boolean highOnly = prefs.getBoolean(TransiOSPrefs.KEY_DI_NOTIF_HIGH_ONLY, true);
+        boolean passesImportance = isCall
                 || importance >= NotificationManager.IMPORTANCE_HIGH
                 || Notification.CATEGORY_MESSAGE.equals(n.category)
-                || Notification.CATEGORY_ALARM.equals(n.category);
-        if (!highAlert) return;
+                || Notification.CATEGORY_ALARM.equals(n.category)
+                || (!highOnly && importance >= NotificationManager.IMPORTANCE_DEFAULT);
+        if (!passesImportance) return;
 
         CharSequence rawTitle = extras != null ? extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE) : null;
         if (TextUtils.isEmpty(rawTitle) && extras != null) {
@@ -607,7 +801,7 @@ public final class DynamicIslandHook {
         if (titleStr.isEmpty() && textStr.isEmpty()) return;
 
         long nowElapsed = SystemClock.elapsedRealtime();
-        String sig = sbn.getPackageName() + "|" + titleStr + "|" + textStr;
+        String sig = pkg + "|" + titleStr + "|" + textStr;
         if (sig.equals(lastNotifDedupSig) && (nowElapsed - lastNotifTimeElapsed) < 2500L) {
             return;
         }
@@ -615,8 +809,8 @@ public final class DynamicIslandHook {
         lastNotifTimeElapsed = nowElapsed;
 
         DynamicIslandOverlayView.NotificationPayload payload = new DynamicIslandOverlayView.NotificationPayload();
-        payload.key = sbn.getKey();
-        payload.packageName = sbn.getPackageName();
+        payload.key = sbnKey;
+        payload.packageName = pkg;
         payload.title = titleStr;
         payload.text = textStr;
         payload.isCall = isCall;
@@ -624,17 +818,27 @@ public final class DynamicIslandHook {
 
         try {
             PackageManager pm = ctx.getPackageManager();
-            ApplicationInfo ai = pm.getApplicationInfo(sbn.getPackageName(), 0);
+            ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
             CharSequence lbl = pm.getApplicationLabel(ai);
-            payload.appLabel = lbl != null ? lbl.toString() : sbn.getPackageName();
+            payload.appLabel = lbl != null ? lbl.toString() : pkg;
         } catch (Throwable ignored) {
-            payload.appLabel = sbn.getPackageName();
+            payload.appLabel = pkg;
         }
+
+        payload.appIcon = loadAppIconBitmap(ctx, pkg, sbn.getUser(), 96);
+        if (payload.appIcon != null) {
+            payload.accentColor = extractVibrantColor(payload.appIcon);
+        }
+
+        Context pkgCtx = null;
+        try {
+            pkgCtx = ctx.createPackageContext(pkg, 0);
+        } catch (Throwable ignored) {}
 
         try {
             Icon large = n.getLargeIcon();
             if (large != null) {
-                Drawable ld = large.loadDrawable(ctx);
+                Drawable ld = loadIconDrawable(large, ctx, pkgCtx);
                 payload.avatar = drawableToBitmap(ld, 96);
             }
         } catch (Throwable ignored) {}
@@ -642,7 +846,7 @@ public final class DynamicIslandHook {
         try {
             Icon small = n.getSmallIcon();
             if (small != null) {
-                Drawable sd = small.loadDrawable(ctx);
+                Drawable sd = loadIconDrawable(small, ctx, pkgCtx);
                 if (sd != null) payload.smallIcon = sd.mutate();
             }
         } catch (Throwable ignored) {}
@@ -671,14 +875,87 @@ public final class DynamicIslandHook {
     }
 
     @Nullable
+    private static Drawable loadIconDrawable(@NonNull Icon icon, @NonNull Context sysCtx, @Nullable Context pkgCtx) {
+        try {
+            Drawable d = icon.loadDrawable(sysCtx);
+            if (d != null) return d;
+        } catch (Throwable ignored) {}
+        if (pkgCtx != null) {
+            try {
+                return icon.loadDrawable(pkgCtx);
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    @Nullable
+    private static Bitmap loadAppIconBitmap(
+            @NonNull Context ctx,
+            @NonNull String pkg,
+            @Nullable UserHandle user,
+            int maxPx
+    ) {
+        try {
+            String cacheKey = pkg + ":" + (user != null ? user.hashCode() : 0) + ":" + maxPx;
+            Bitmap cached = appIconCache.get(cacheKey);
+            if (cached != null && !cached.isRecycled()) {
+                return cached;
+            }
+            PackageManager pm = ctx.getPackageManager();
+            Drawable d = null;
+            try {
+                d = pm.getApplicationIcon(pkg);
+            } catch (Throwable ignored) {}
+            if (d == null) {
+                try {
+                    ApplicationInfo ai = pm.getApplicationInfo(pkg, 0);
+                    d = ai.loadIcon(pm);
+                } catch (Throwable ignored) {}
+            }
+            if (d == null) return null;
+            if (user != null) {
+                try {
+                    Drawable badged = pm.getUserBadgedIcon(d, user);
+                    if (badged != null) d = badged;
+                } catch (Throwable ignored) {}
+            }
+            Bitmap bmp = drawableToBitmap(d, maxPx);
+            if (bmp != null) {
+                if (appIconCache.size() > 64) {
+                    appIconCache.clear();
+                }
+                appIconCache.put(cacheKey, bmp);
+            }
+            return bmp;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    @Nullable
     private static Bitmap drawableToBitmap(@Nullable Drawable d, int maxPx) {
         if (d == null) return null;
         try {
             if (d instanceof BitmapDrawable bd && bd.getBitmap() != null && !bd.getBitmap().isRecycled()) {
                 return scaleDownBitmap(bd.getBitmap(), maxPx);
             }
-            int w = Math.min(maxPx, Math.max(1, d.getIntrinsicWidth() > 0 ? d.getIntrinsicWidth() : maxPx));
-            int h = Math.min(maxPx, Math.max(1, d.getIntrinsicHeight() > 0 ? d.getIntrinsicHeight() : maxPx));
+            int w;
+            int h;
+            if (d instanceof AdaptiveIconDrawable) {
+                w = maxPx;
+                h = maxPx;
+            } else {
+                int iw = d.getIntrinsicWidth();
+                int ih = d.getIntrinsicHeight();
+                if (iw > 0 && ih > 0) {
+                    float scale = Math.min(maxPx / (float) iw, maxPx / (float) ih);
+                    w = Math.max(1, Math.round(iw * scale));
+                    h = Math.max(1, Math.round(ih * scale));
+                } else {
+                    w = maxPx;
+                    h = maxPx;
+                }
+            }
             Bitmap bmp = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
             Canvas c = new Canvas(bmp);
             d.setBounds(0, 0, w, h);
@@ -705,6 +982,9 @@ public final class DynamicIslandHook {
             filter.addAction(AudioManager.RINGER_MODE_CHANGED_ACTION);
             filter.addAction(NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED);
             filter.addAction(BluetoothDevice.ACTION_ACL_CONNECTED);
+            filter.addAction(Intent.ACTION_SCREEN_OFF);
+            filter.addAction(Intent.ACTION_SCREEN_ON);
+            filter.addAction(Intent.ACTION_USER_PRESENT);
 
             BroadcastReceiver receiver = new BroadcastReceiver() {
                 @Override
@@ -713,9 +993,16 @@ public final class DynamicIslandHook {
                         if (intent == null || intent.getAction() == null) return;
                         DynamicIslandOverlayView view = overlayView;
                         if (view == null) return;
+                        SharedPreferences sp = activePrefs;
                         String lang = Locale.getDefault().getLanguage();
 
                         switch (intent.getAction()) {
+                            case Intent.ACTION_SCREEN_OFF -> view.setKeyguardLocked(true);
+                            case Intent.ACTION_USER_PRESENT -> view.setKeyguardLocked(false);
+                            case Intent.ACTION_SCREEN_ON -> {
+                                KeyguardManager km = appCtx.getSystemService(KeyguardManager.class);
+                                view.setKeyguardLocked(km != null && km.isKeyguardLocked());
+                            }
                             case Intent.ACTION_BATTERY_CHANGED -> {
                                 int lvl = intent.getIntExtra(BatteryManager.EXTRA_LEVEL, -1);
                                 int scale = intent.getIntExtra(BatteryManager.EXTRA_SCALE, 100);
@@ -732,14 +1019,18 @@ public final class DynamicIslandHook {
                                     lastBatteryLevel = pct;
                                     return;
                                 }
-                                if (chargingNow && !wasCharging) {
+                                boolean allowCharging = sp == null || sp.getBoolean(TransiOSPrefs.KEY_DI_EVENT_CHARGING, true);
+                                boolean allowLowBat = sp == null || sp.getBoolean(TransiOSPrefs.KEY_DI_EVENT_LOW_BAT, true);
+                                int lowThresh = sp != null ? sp.getInt(TransiOSPrefs.KEY_DI_EVENT_LOW_BAT_PCT, 20) : 20;
+
+                                if (chargingNow && !wasCharging && allowCharging) {
                                     String label = switch (lang) {
                                         case "tr" -> "Şarj Oluyor";
                                         case "ru" -> "Зарядка";
                                         default -> "Charging";
                                     };
                                     view.triggerSystemEvent(DynamicIslandOverlayView.EVENT_CHARGING, label, pct + "%", pct);
-                                } else if (!chargingNow && pct <= 20 && lastBatteryLevel > 20) {
+                                } else if (!chargingNow && allowLowBat && pct <= lowThresh && lastBatteryLevel > lowThresh) {
                                     String label = switch (lang) {
                                         case "tr" -> "Düşük Pil";
                                         case "ru" -> "Низкий заряд";
@@ -751,6 +1042,7 @@ public final class DynamicIslandHook {
                                 lastBatteryLevel = pct;
                             }
                             case AudioManager.RINGER_MODE_CHANGED_ACTION -> {
+                                if (sp != null && !sp.getBoolean(TransiOSPrefs.KEY_DI_EVENT_RINGER, true)) return;
                                 int mode = intent.getIntExtra(AudioManager.EXTRA_RINGER_MODE, -1);
                                 if (mode == -1 || mode == lastRingerMode) return;
                                 lastRingerMode = mode;
@@ -766,6 +1058,7 @@ public final class DynamicIslandHook {
                                 }
                             }
                             case NotificationManager.ACTION_INTERRUPTION_FILTER_CHANGED -> {
+                                if (sp != null && !sp.getBoolean(TransiOSPrefs.KEY_DI_EVENT_DND, true)) return;
                                 NotificationManager n = appCtx.getSystemService(NotificationManager.class);
                                 if (n == null) return;
                                 int f = n.getCurrentInterruptionFilter();
@@ -782,6 +1075,7 @@ public final class DynamicIslandHook {
                                 }
                             }
                             case BluetoothDevice.ACTION_ACL_CONNECTED -> {
+                                if (sp != null && !sp.getBoolean(TransiOSPrefs.KEY_DI_EVENT_BLUETOOTH, true)) return;
                                 BluetoothDevice dev = intent.getParcelableExtra(BluetoothDevice.EXTRA_DEVICE, BluetoothDevice.class);
                                 String name = "Bluetooth";
                                 if (dev != null) {

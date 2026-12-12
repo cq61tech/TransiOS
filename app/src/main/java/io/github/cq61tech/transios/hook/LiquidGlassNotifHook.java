@@ -1,25 +1,38 @@
 package io.github.cq61tech.transios.hook;
 
 import android.content.SharedPreferences;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Canvas;
 import android.graphics.Color;
+import android.graphics.ColorFilter;
 import android.graphics.LinearGradient;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.graphics.PixelFormat;
+import android.graphics.Rect;
 import android.graphics.RectF;
 import android.graphics.Shader;
 import android.graphics.drawable.Drawable;
+import android.graphics.drawable.DrawableWrapper;
+import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.LayerDrawable;
 import android.os.Handler;
 import android.os.Looper;
 import android.util.Log;
 import android.view.View;
 import android.view.ViewParent;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+
 import java.lang.reflect.Field;
 import java.lang.reflect.Method;
+import java.lang.reflect.Modifier;
+import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Collections;
+import java.util.List;
 import java.util.Map;
 import java.util.WeakHashMap;
 
@@ -33,12 +46,12 @@ public final class LiquidGlassNotifHook {
 
     private static final Handler MAIN_HANDLER = new Handler(Looper.getMainLooper());
 
-    private static final int DARK_SHADE_SURFACE = 0x64141418;
-    private static final int DARK_HEADSUP_SURFACE = 0x7A18181F;
-    private static final int LIGHT_FROST_SURFACE = 0xB0F2F2F7;
+    private static final int DARK_SHADE_SURFACE = 0x5E141418;
+    private static final int DARK_HEADSUP_SURFACE = 0x7618181F;
+    private static final int LIGHT_FROST_SURFACE = 0xA8F2F2F7;
 
-    private static final int FALLBACK_DARK_SURFACE = 0xBA18181E;
-    private static final int FALLBACK_LIGHT_SURFACE = 0xCCF2F2F7;
+    private static final int FALLBACK_DARK_SURFACE = 0xB818181E;
+    private static final int FALLBACK_LIGHT_SURFACE = 0xC8F2F2F7;
 
     private static volatile XposedModule xposedModule;
     private static volatile SharedPreferences activePrefs;
@@ -50,17 +63,8 @@ public final class LiquidGlassNotifHook {
             Collections.synchronizedMap(new WeakHashMap<>());
 
     private static volatile boolean fieldsResolved = false;
+    private static volatile Field[] drawableFields = new Field[0];
     private static volatile Field cornerRadiiField;
-    private static volatile Field clipTopField;
-    private static volatile Field clipBottomField;
-    private static volatile Field actualHeightField;
-    private static volatile Field actualWidthField;
-    private static volatile Field bottomIsRoundedField;
-    private static volatile Field bottomClipsField;
-    private static volatile Field expandAnimField;
-    private static volatile Field tintColorField;
-    private static volatile Field normalColorField;
-    private static volatile Field drawableAlphaField;
 
     private static volatile Method getViewRootImplMethod;
     private static volatile Method createBlurDrawableMethod;
@@ -74,6 +78,7 @@ public final class LiquidGlassNotifHook {
         Object boundViewRoot;
         Drawable blurDrawable;
         boolean listenerAttached;
+        final LiquidGlassProxyDrawable proxyDrawable = new LiquidGlassProxyDrawable();
         int lastBlurPx = -1;
         int lastSurfaceColor = 0;
         int lastAlpha = -1;
@@ -87,9 +92,11 @@ public final class LiquidGlassNotifHook {
         int lastB = -1;
         final float[] tmpRadii = new float[8];
         final float[] insetRadii = new float[8];
+        final Rect clipBounds = new Rect();
         final RectF cardRect = new RectF();
         final RectF strokeRect = new RectF();
         final Path cardPath = new Path();
+        final Path rimPath = new Path();
         final Paint fillPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint glowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
         final Paint darkEdgePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -114,6 +121,66 @@ public final class LiquidGlassNotifHook {
             lastT = -1;
             lastR = -1;
             lastB = -1;
+        }
+    }
+
+    private static final class LiquidGlassProxyDrawable extends Drawable {
+        View targetView;
+        BlurHolder holder;
+        Drawable origDrawable;
+        SharedPreferences prefs;
+        boolean drawnThisPass;
+        int proxyAlpha = 255;
+
+        void beginPass(View view, BlurHolder h, Drawable orig, SharedPreferences sp) {
+            this.targetView = view;
+            this.holder = h;
+            this.origDrawable = orig;
+            this.prefs = sp;
+            this.drawnThisPass = false;
+            this.proxyAlpha = orig != null ? orig.getAlpha() : 255;
+        }
+
+        void endPass() {
+            this.targetView = null;
+            this.holder = null;
+            this.origDrawable = null;
+            this.prefs = null;
+        }
+
+        @Override
+        public void draw(@NonNull Canvas canvas) {
+            drawnThisPass = true;
+            View v = targetView;
+            BlurHolder h = holder;
+            Drawable orig = origDrawable;
+            SharedPreferences sp = prefs;
+            if (v == null || h == null || orig == null || sp == null) return;
+            boolean handled = drawLiquidGlassInBounds(v, canvas, getBounds(), orig, proxyAlpha, h, sp);
+            if (!handled) {
+                releaseBlur(h);
+                orig.setBounds(getBounds());
+                orig.draw(canvas);
+            }
+        }
+
+        @Override
+        public void setAlpha(int alpha) {
+            this.proxyAlpha = alpha;
+        }
+
+        @Override
+        public int getAlpha() {
+            return proxyAlpha;
+        }
+
+        @Override
+        public void setColorFilter(@Nullable ColorFilter colorFilter) {}
+
+        @Override
+        @SuppressWarnings("deprecation")
+        public int getOpacity() {
+            return PixelFormat.TRANSLUCENT;
         }
     }
 
@@ -155,15 +222,42 @@ public final class LiquidGlassNotifHook {
                     return chain.proceed();
                 }
                 Object self = chain.getThisObject();
-                Object[] args = chain.getArgs().toArray();
-                if (self instanceof View view && args.length == 1 && args[0] instanceof Canvas canvas) {
-                    if (drawLiquidGlassCard(view, canvas, sp)) {
-                        return null;
-                    }
+                if (!(self instanceof View view)) {
+                    return chain.proceed();
                 }
-                return chain.proceed();
+                Field bgField = findActiveDrawableField(view);
+                if (bgField == null) {
+                    return chain.proceed();
+                }
+                Drawable orig;
+                try {
+                    Object raw = bgField.get(view);
+                    if (!(raw instanceof Drawable d) || d instanceof LiquidGlassProxyDrawable) {
+                        return chain.proceed();
+                    }
+                    orig = d;
+                } catch (Throwable ignored) {
+                    return chain.proceed();
+                }
+
+                BlurHolder holder = getOrCreateHolder(view);
+                LiquidGlassProxyDrawable proxy = holder.proxyDrawable;
+                proxy.beginPass(view, holder, orig, sp);
+                try {
+                    bgField.set(view, proxy);
+                    return chain.proceed();
+                } finally {
+                    try {
+                        bgField.set(view, orig);
+                    } catch (Throwable ignored) {}
+                    if (!proxy.drawnThisPass) {
+                        releaseBlur(holder);
+                    }
+                    proxy.endPass();
+                }
             });
-            module.log(Log.INFO, TAG, "Hooked NotificationBackgroundView#onDraw for Liquid Glass");
+
+            module.log(Log.INFO, TAG, "Hooked NotificationBackgroundView#onDraw (drawableFields=" + drawableFields.length + ")");
         } catch (Throwable t) {
             module.log(Log.WARN, TAG, "NotificationBackgroundView hook skipped: " + t.getMessage());
         }
@@ -178,117 +272,149 @@ public final class LiquidGlassNotifHook {
     private static void resolveNbvFields(Class<?> nbvClass) {
         if (fieldsResolved) return;
         fieldsResolved = true;
+
+        List<Field> found = new ArrayList<>();
+        Field preferred = findField(nbvClass, "mBackground");
+        if (preferred != null && Drawable.class.isAssignableFrom(preferred.getType())) {
+            found.add(preferred);
+        }
+        for (Field f : nbvClass.getDeclaredFields()) {
+            if (Modifier.isStatic(f.getModifiers())) continue;
+            if (Drawable.class.isAssignableFrom(f.getType())) {
+                f.setAccessible(true);
+                if (!found.contains(f)) {
+                    found.add(f);
+                }
+            }
+        }
+        drawableFields = found.toArray(new Field[0]);
+
         cornerRadiiField = findField(nbvClass, "mCornerRadii");
         if (cornerRadiiField == null) {
             for (Field f : nbvClass.getDeclaredFields()) {
-                if (f.getType() == float[].class) {
+                if (!Modifier.isStatic(f.getModifiers()) && f.getType() == float[].class) {
                     f.setAccessible(true);
                     cornerRadiiField = f;
                     break;
                 }
             }
         }
-        clipTopField = findField(nbvClass, "mClipTopAmount");
-        clipBottomField = findField(nbvClass, "mClipBottomAmount");
-        actualHeightField = findField(nbvClass, "mActualHeight");
-        actualWidthField = findField(nbvClass, "mActualWidth");
-        bottomIsRoundedField = findField(nbvClass, "mBottomIsRounded");
-        bottomClipsField = findField(nbvClass, "mBottomAmountClips");
-        expandAnimField = findField(nbvClass, "mExpandAnimationRunning");
-        tintColorField = findField(nbvClass, "mTintColor");
-        normalColorField = findField(nbvClass, "mNormalColor");
-        drawableAlphaField = findField(nbvClass, "mDrawableAlpha");
     }
 
-    private static boolean drawLiquidGlassCard(View view, Canvas canvas, SharedPreferences prefs) {
+    @Nullable
+    private static Field findActiveDrawableField(View view) {
+        for (Field f : drawableFields) {
+            try {
+                Object val = f.get(view);
+                if (val instanceof Drawable && !(val instanceof LiquidGlassProxyDrawable)) {
+                    return f;
+                }
+            } catch (Throwable ignored) {}
+        }
+        return null;
+    }
+
+    private static BlurHolder getOrCreateHolder(View view) {
+        BlurHolder holder;
+        synchronized (trackedViews) {
+            holder = trackedViews.get(view);
+            if (holder == null) {
+                holder = new BlurHolder();
+                trackedViews.put(view, holder);
+            }
+        }
+        if (!holder.listenerAttached) {
+            holder.listenerAttached = true;
+            BlurHolder ref = holder;
+            view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
+                @Override
+                public void onViewAttachedToWindow(View v) {}
+
+                @Override
+                public void onViewDetachedFromWindow(View v) {
+                    releaseBlur(ref);
+                }
+            });
+        }
+        return holder;
+    }
+
+    private static boolean drawLiquidGlassInBounds(
+            View view,
+            Canvas canvas,
+            Rect bounds,
+            Drawable orig,
+            int proxyAlpha,
+            BlurHolder holder,
+            SharedPreferences prefs
+    ) {
         try {
-            int viewW = view.getWidth();
-            int viewH = view.getHeight();
-            int actualH = getIntField(actualHeightField, view, viewH);
-            if (actualH <= 0) actualH = viewH;
-            int actualW = getIntField(actualWidthField, view, viewW);
-            if (actualW <= 0) actualW = viewW;
-
-            int clipTop = Math.max(0, getIntField(clipTopField, view, 0));
-            int clipBottom = Math.max(0, getIntField(clipBottomField, view, 0));
-            boolean expandRunning = getBoolField(expandAnimField, view, false);
-            if (clipTop + clipBottom >= actualH && !expandRunning) {
-                return true;
-            }
-
-            boolean bottomRounded = getBoolField(bottomIsRoundedField, view, true);
-            boolean bottomClips = getBoolField(bottomClipsField, view, true);
-            int top = 0;
-            int bottom = actualH;
-            if (bottomRounded && bottomClips && !expandRunning) {
-                bottom -= clipBottom;
-            }
-
-            boolean isRtl = view.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL;
-            int left = isRtl ? (viewW - actualW) : 0;
-            int right = isRtl ? viewW : actualW;
-            if (expandRunning) {
-                left = Math.round((viewW - actualW) / 2f);
-                right = left + actualW;
-            }
-
-            int visibleTop = expandRunning ? top : Math.max(top, clipTop);
-            int visibleBottom = expandRunning ? bottom : Math.min(bottom, actualH - clipBottom);
-            if (right <= left || visibleBottom <= visibleTop) {
-                return true;
-            }
-
-            int tintColor = getIntField(tintColorField, view, 0);
-            int normalColor = getIntField(normalColorField, view, 0);
-            if (tintColor != 0 && normalColor != 0 && tintColor != normalColor) {
-                return false;
-            }
-
-            BlurHolder holder;
-            synchronized (trackedViews) {
-                holder = trackedViews.get(view);
-                if (holder == null) {
-                    holder = new BlurHolder();
-                    trackedViews.put(view, holder);
-                }
-            }
-            if (!holder.listenerAttached) {
-                holder.listenerAttached = true;
-                BlurHolder ref = holder;
-                view.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
-                    @Override
-                    public void onViewAttachedToWindow(View v) {}
-
-                    @Override
-                    public void onViewDetachedFromWindow(View v) {
-                        releaseBlur(ref);
-                    }
-                });
-            }
-
-            float density = view.getResources().getDisplayMetrics().density;
-            float defaultR = 22f * density;
-            float[] radii = holder.tmpRadii;
-            boolean gotRadii = false;
-            if (cornerRadiiField != null && cornerRadiiField.get(view) instanceof float[] src && src.length >= 8) {
-                System.arraycopy(src, 0, radii, 0, 8);
-                for (float v : radii) {
-                    if (v > 0.5f) {
-                        gotRadii = true;
-                        break;
-                    }
-                }
-            }
-            if (!gotRadii) {
-                Arrays.fill(radii, defaultR);
-            }
-
-            int drawAlpha = getIntField(drawableAlphaField, view, 255);
-            if (drawAlpha <= 2) {
+            if (bounds == null || bounds.width() <= 2 || bounds.height() <= 2) {
                 releaseBlur(holder);
                 return true;
             }
-            float alphaFactor = Math.max(0f, Math.min(1f, drawAlpha / 255f));
+
+            if (isSaturatedColorizedDrawable(orig)) {
+                return false;
+            }
+
+            int effectiveAlpha = Math.max(0, Math.min(255, Math.min(orig.getAlpha(), proxyAlpha)));
+            float viewAlpha = view.getAlpha();
+            if (effectiveAlpha <= 2 || viewAlpha <= 0.02f) {
+                releaseBlur(holder);
+                return true;
+            }
+
+            int visL = bounds.left;
+            int visT = bounds.top;
+            int visR = bounds.right;
+            int visB = bounds.bottom;
+            if (canvas.getClipBounds(holder.clipBounds)) {
+                visL = Math.max(bounds.left, holder.clipBounds.left);
+                visT = Math.max(bounds.top, holder.clipBounds.top);
+                visR = Math.min(bounds.right, holder.clipBounds.right);
+                visB = Math.min(bounds.bottom, holder.clipBounds.bottom);
+            }
+            int visW = visR - visL;
+            int visH = visB - visT;
+            if (visW <= 2 || visH <= 2) {
+                releaseBlur(holder);
+                return true;
+            }
+
+            float density = view.getResources().getDisplayMetrics().density;
+            float[] radii = holder.tmpRadii;
+            boolean gotRadii = extractCornerRadii(orig, radii);
+            if (!gotRadii && cornerRadiiField != null) {
+                try {
+                    Object raw = cornerRadiiField.get(view);
+                    if (raw instanceof float[] src && src.length >= 8) {
+                        System.arraycopy(src, 0, radii, 0, 8);
+                        for (float v : radii) {
+                            if (v > 0.5f && v < 300f) {
+                                gotRadii = true;
+                                break;
+                            }
+                        }
+                    }
+                } catch (Throwable ignored) {}
+            }
+            if (!gotRadii) {
+                Arrays.fill(radii, 22f * density);
+            }
+
+            float maxR = Math.min(bounds.width(), bounds.height()) / 2f;
+            for (int i = 0; i < 8; i++) {
+                if (Float.isNaN(radii[i]) || Float.isInfinite(radii[i]) || radii[i] < 0f) {
+                    radii[i] = 0f;
+                } else if (radii[i] > maxR) {
+                    radii[i] = maxR;
+                }
+            }
+
+            float alphaFactor = Math.max(0f, Math.min(1f, effectiveAlpha / 255f));
+            float surfaceScale = Math.max(0.45f, Math.min(1.5f,
+                    prefs.getInt(TransiOSPrefs.KEY_LG_SURFACE_OPACITY, 100) / 100f));
 
             boolean isNight = (view.getResources().getConfiguration().uiMode
                     & Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_YES;
@@ -296,45 +422,55 @@ public final class LiquidGlassNotifHook {
 
             int blurDp = prefs.getInt(TransiOSPrefs.KEY_LG_BLUR_DP, 34);
             int effectiveBlurPx = Math.round((headsUp ? Math.max(12f, blurDp * 0.48f) : blurDp) * density);
-            int glassSurface = isNight
+            int baseSurface = isNight
                     ? (headsUp ? DARK_HEADSUP_SURFACE : DARK_SHADE_SURFACE)
                     : LIGHT_FROST_SURFACE;
-            glassSurface = scaleColorAlpha(glassSurface, alphaFactor);
+            int glassSurface = scaleColorAlpha(baseSurface, alphaFactor * surfaceScale);
 
-            int save = canvas.save();
-            if (!expandRunning) {
-                canvas.clipRect(0, clipTop, viewW, actualH - clipBottom);
-            }
-
-            holder.cardRect.set(left, top, right, bottom);
+            holder.cardRect.set(bounds.left, bounds.top, bounds.right, bounds.bottom);
             holder.cardPath.reset();
             holder.cardPath.addRoundRect(holder.cardRect, radii, Path.Direction.CW);
 
-            Drawable blur = canvas.isHardwareAccelerated()
-                    ? obtainOrUpdateBlurDrawable(
-                    view,
-                    holder,
-                    effectiveBlurPx,
-                    glassSurface,
-                    drawAlpha,
-                    radii
-            )
-                    : null;
+            boolean allowRealBlur = canvas.isHardwareAccelerated()
+                    && visH >= Math.round(14f * density)
+                    && viewAlpha >= 0.08f;
+
+            Drawable blur = null;
+            if (allowRealBlur) {
+                float maxVisR = Math.min(visW, visH) / 2f;
+                boolean topClipped = visT > bounds.top + 2;
+                boolean botClipped = visB < bounds.bottom - 2;
+                float tl = topClipped ? 0f : Math.min(radii[0], maxVisR);
+                float tr = topClipped ? 0f : Math.min(radii[2], maxVisR);
+                float br = botClipped ? 0f : Math.min(radii[4], maxVisR);
+                float bl = botClipped ? 0f : Math.min(radii[6], maxVisR);
+
+                blur = obtainOrUpdateBlurDrawable(
+                        view,
+                        holder,
+                        effectiveBlurPx,
+                        glassSurface,
+                        effectiveAlpha,
+                        tl, tr, bl, br
+                );
+            } else {
+                releaseBlur(holder);
+            }
 
             if (blur != null) {
-                if (holder.lastL != left || holder.lastT != visibleTop
-                        || holder.lastR != right || holder.lastB != visibleBottom) {
-                    holder.lastL = left;
-                    holder.lastT = visibleTop;
-                    holder.lastR = right;
-                    holder.lastB = visibleBottom;
-                    blur.setBounds(left, visibleTop, right, visibleBottom);
+                if (holder.lastL != visL || holder.lastT != visT
+                        || holder.lastR != visR || holder.lastB != visB) {
+                    holder.lastL = visL;
+                    holder.lastT = visT;
+                    holder.lastR = visR;
+                    holder.lastB = visB;
+                    blur.setBounds(visL, visT, visR, visB);
                 }
                 blur.draw(canvas);
             } else {
                 int fallbackFill = scaleColorAlpha(
                         isNight ? FALLBACK_DARK_SURFACE : FALLBACK_LIGHT_SURFACE,
-                        alphaFactor
+                        alphaFactor * surfaceScale
                 );
                 holder.fillPaint.setColor(fallbackFill);
                 canvas.drawPath(holder.cardPath, holder.fillPaint);
@@ -346,15 +482,78 @@ public final class LiquidGlassNotifHook {
             }
 
             float rimStrength = (prefs.getInt(TransiOSPrefs.KEY_LG_RIM_STRENGTH, 85) / 100f) * alphaFactor;
-            if (rimStrength > 0.02f) {
+            if (rimStrength > 0.02f && visH >= Math.round(8f * density)) {
                 drawEvolutionLiquidRim(canvas, holder, density, rimStrength);
             }
-
-            canvas.restoreToCount(save);
             return true;
         } catch (Throwable ignored) {
             return false;
         }
+    }
+
+    private static boolean extractCornerRadii(@Nullable Drawable d, float[] out) {
+        if (d == null) return false;
+        try {
+            if (d instanceof GradientDrawable gd) {
+                float[] r = gd.getCornerRadii();
+                if (r != null && r.length >= 8) {
+                    System.arraycopy(r, 0, out, 0, 8);
+                    return true;
+                }
+                float cr = gd.getCornerRadius();
+                if (cr > 0.1f) {
+                    Arrays.fill(out, cr);
+                    return true;
+                }
+                return false;
+            }
+            if (d instanceof LayerDrawable ld) {
+                int count = ld.getNumberOfLayers();
+                for (int i = 0; i < count; i++) {
+                    if (extractCornerRadii(ld.getDrawable(i), out)) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (d instanceof DrawableWrapper dw) {
+                return extractCornerRadii(dw.getDrawable(), out);
+            }
+        } catch (Throwable ignored) {}
+        return false;
+    }
+
+    private static boolean isSaturatedColorizedDrawable(@Nullable Drawable d) {
+        if (d == null) return false;
+        try {
+            if (d instanceof GradientDrawable gd) {
+                ColorStateList csl = gd.getColor();
+                if (csl != null) {
+                    int color = csl.getDefaultColor();
+                    if (Color.alpha(color) > 120) {
+                        float[] hsv = new float[3];
+                        Color.colorToHSV(color, hsv);
+                        if (hsv[1] > 0.38f && hsv[2] > 0.25f) {
+                            return true;
+                        }
+                    }
+                }
+                return false;
+            }
+            if (d instanceof LayerDrawable ld) {
+                int count = ld.getNumberOfLayers();
+                for (int i = 0; i < count; i++) {
+                    if (isSaturatedColorizedDrawable(ld.getDrawable(i))) {
+                        return true;
+                    }
+                }
+                return false;
+            }
+            if (d instanceof DrawableWrapper dw) {
+                return isSaturatedColorizedDrawable(dw.getDrawable());
+            }
+        } catch (Throwable ignored) {}
+        return false;
     }
 
     private static void drawEvolutionLiquidRim(
@@ -368,7 +567,7 @@ public final class LiquidGlassNotifHook {
 
         int glowSave = canvas.save();
         canvas.clipPath(h.cardPath);
-        float glowW = 5.5f * density;
+        float glowW = 5.0f * density;
         h.glowPaint.setStrokeWidth(glowW);
         h.glowPaint.setShader(new LinearGradient(
                 r.left,
@@ -393,11 +592,11 @@ public final class LiquidGlassNotifHook {
         h.strokeRect.set(r);
         h.strokeRect.inset(darkHair / 2f, darkHair / 2f);
         insetRadii(h.tmpRadii, h.insetRadii, darkHair / 2f);
-        Path outerPath = new Path();
-        outerPath.addRoundRect(h.strokeRect, h.insetRadii, Path.Direction.CW);
+        h.rimPath.reset();
+        h.rimPath.addRoundRect(h.strokeRect, h.insetRadii, Path.Direction.CW);
         h.darkEdgePaint.setStrokeWidth(darkHair);
         h.darkEdgePaint.setColor(Color.argb(Math.round(78f * strength), 0, 0, 0));
-        canvas.drawPath(outerPath, h.darkEdgePaint);
+        canvas.drawPath(h.rimPath, h.darkEdgePaint);
 
         float rimW = 1.0f * density;
         float rimInset = darkHair + rimW / 2f;
@@ -405,8 +604,8 @@ public final class LiquidGlassNotifHook {
         h.strokeRect.inset(rimInset, rimInset);
         if (!h.strokeRect.isEmpty()) {
             insetRadii(h.tmpRadii, h.insetRadii, rimInset);
-            Path rimPath = new Path();
-            rimPath.addRoundRect(h.strokeRect, h.insetRadii, Path.Direction.CW);
+            h.rimPath.reset();
+            h.rimPath.addRoundRect(h.strokeRect, h.insetRadii, Path.Direction.CW);
             h.rimPaint.setStrokeWidth(rimW);
             h.rimPaint.setShader(new LinearGradient(
                     r.left,
@@ -423,7 +622,7 @@ public final class LiquidGlassNotifHook {
                     new float[]{0f, 0.18f, 0.50f, 0.82f, 1f},
                     Shader.TileMode.CLAMP
             ));
-            canvas.drawPath(rimPath, h.rimPaint);
+            canvas.drawPath(h.rimPath, h.rimPaint);
             h.rimPaint.setShader(null);
         }
     }
@@ -450,7 +649,10 @@ public final class LiquidGlassNotifHook {
             int blurRadiusPx,
             int surfaceColor,
             int alpha,
-            float[] radii
+            float tl,
+            float tr,
+            float bl,
+            float br
     ) {
         if (!view.isAttachedToWindow()) {
             releaseBlur(holder);
@@ -484,10 +686,6 @@ public final class LiquidGlassNotifHook {
                 holder.lastBlurPx = blurRadiusPx;
                 blurSetRadiusMethod.invoke(bbd, blurRadiusPx);
             }
-            float tl = radii[0];
-            float tr = radii[2];
-            float bl = radii[6];
-            float br = radii[4];
             if (blurSetCornersMethod != null
                     && (holder.lastTL != tl || holder.lastTR != tr || holder.lastBL != bl || holder.lastBR != br)) {
                 holder.lastTL = tl;
@@ -559,15 +757,17 @@ public final class LiquidGlassNotifHook {
         ViewParent p = nbv.getParent();
         while (p instanceof View pv) {
             if (ENR_CLASS.equals(pv.getClass().getName())) {
-                Field pinnedF = findField(pv.getClass(), "mIsPinned");
-                if (pinnedF != null) {
-                    return getBoolField(pinnedF, pv, false);
-                }
                 try {
                     Method isPinnedM = pv.getClass().getMethod("isPinned");
                     Object r = isPinnedM.invoke(pv);
                     if (r instanceof Boolean b) return b;
                 } catch (Throwable ignored) {}
+                Field pinnedF = findField(pv.getClass(), "mIsPinned");
+                if (pinnedF != null) {
+                    try {
+                        return pinnedF.getBoolean(pv);
+                    } catch (Throwable ignored) {}
+                }
                 break;
             }
             p = pv.getParent();
@@ -587,23 +787,5 @@ public final class LiquidGlassNotifHook {
             }
         }
         return null;
-    }
-
-    private static int getIntField(Field f, Object target, int fallback) {
-        if (f == null) return fallback;
-        try {
-            return f.getInt(target);
-        } catch (Throwable ignored) {
-            return fallback;
-        }
-    }
-
-    private static boolean getBoolField(Field f, Object target, boolean fallback) {
-        if (f == null) return fallback;
-        try {
-            return f.getBoolean(target);
-        } catch (Throwable ignored) {
-            return fallback;
-        }
     }
 }

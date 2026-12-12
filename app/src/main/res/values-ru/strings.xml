@@ -113,6 +113,122 @@
     <string name="di_offset_x">Смещение по горизонтали (X)</string>
     <string name="di_offset_y">Смещение по вертикали (Y)</string>
     <string name="di_preview_test">Проверить анимацию</string>
+    <string name="di_prev_media">Медиа</string>
+    <string name="di_prev_notif">Увед.</string>
+    <string name="di_prev_record">Запись</string>
+    <string name="di_prev_idle">Покой</string>
+
+    <string name="di_sec_core">Основные и видимость</string>
+    <string name="di_sec_core_sub">Главный тумблер, постоянный показ, блокировка и прозрачность</string>
+    <string name="di_hide_landscape">Скрывать в горизонтальном режиме</string>
+    <string name="di_hide_landscape_sub">Автоматически скрывать в играх и полноэкранном видео</string>
+    <string name="di_hide_lockscreen">Скрывать на экране блокировки</string>
+    <string name="di_hide_lockscreen_sub">Прятать капсулу, пока устройство заблокировано</string>
+    <string name="di_idle_opacity">Прозрачность в покое</string>
+    <string name="di_active_opacity">Прозрачность активной карточки</string>
+
+    <string name="di_sec_geometry_sub">Размеры в покое, компактном и расширенном виде, смещение X/Y</string>
+    <string name="di_compact_media_w">Ширина компактного плеера</string>
+    <string name="di_compact_notif_w">Ширина компактного уведомления</string>
+    <string name="di_expanded_w">Макс. ширина раскрытой карточки</string>
+    <string name="di_expanded_media_h">Высота раскрытого плеера</string>
+    <string name="di_expanded_notif_h">Высота раскрытого уведомления</string>
+
+    <string name="di_sec_appearance">Внешний вид и материал</string>
+    <string name="di_sec_appearance_sub">Заливка, форма углов, стеклянный кант и свечение</string>
+    <string name="di_bg_style">Материал капсулы</string>
+    <string name="di_bg_amoled">AMOLED</string>
+    <string name="di_bg_graphite">Графит</string>
+    <string name="di_bg_midnight">Полночь</string>
+    <string name="di_bg_tinted">Оттенок</string>
+    <string name="di_corner_mode">Форма углов</string>
+    <string name="di_corner_pill">Капсула</string>
+    <string name="di_corner_squircle">Скругл.</string>
+    <string name="di_corner_custom">Свой</string>
+    <string name="di_corner_radius">Свой радиус углов</string>
+    <string name="di_border_enabled">Стеклянная обводка</string>
+    <string name="di_border_enabled_sub">Тонкий блик iOS по контуру капсулы</string>
+    <string name="di_border_width">Толщина обводки</string>
+    <string name="di_border_opacity">Яркость обводки</string>
+    <string name="di_border_color">Цвет обводки</string>
+    <string name="di_col_white">Белый</string>
+    <string name="di_col_dynamic">Динамич.</string>
+    <string name="di_col_blue">Синий</string>
+    <string name="di_col_green">Зеленый</string>
+    <string name="di_col_purple">Фиолет.</string>
+    <string name="di_col_red">Красный</string>
+    <string name="di_glow_shadow">Внешнее свечение</string>
+    <string name="di_glow_shadow_sub">Мягкий цветной ореол вокруг активных капсул</string>
+
+    <string name="di_sec_physics">Физика пружин и жесты</string>
+    <string name="di_sec_physics_sub">Жесткость, упругость, виброотклик и действия касания</string>
+    <string name="di_spring_stiffness">Жесткость пружины (Скорость)</string>
+    <string name="di_spring_damping">Демпфирование (Плавность)</string>
+    <string name="di_haptic">Виброотклик</string>
+    <string name="di_haptic_sub">Легкая вибрация при нажатии и раскрытии</string>
+    <string name="di_long_press_title">Долгое нажатие</string>
+    <string name="di_action_dismiss">Скрыть</string>
+    <string name="di_action_none">Нет</string>
+    <string name="di_swipe_dismiss">Свайп для закрытия</string>
+    <string name="di_swipe_dismiss_sub">Смахните влево, вправо или вверх для скрытия</string>
+    <string name="di_idle_bounce">Отскок при нажатии в покое</string>
+    <string name="di_idle_bounce_sub">Пружинная анимация при касании пустой капсулы</string>
+
+    <string name="di_sec_notifications">Уведомления и приватность</string>
+    <string name="di_sec_notifications_sub">Иконки приложений, таймер, скрытие текста и черный список</string>
+    <string name="di_notif_app_icon">Цветные иконки приложений</string>
+    <string name="di_notif_app_icon_sub">Настоящие иконки приложений и значки на аватарах как в iOS</string>
+    <string name="di_notif_duration">Время показа уведомления</string>
+    <string name="di_notif_high_only">Только важные и сообщения</string>
+    <string name="di_notif_high_only_sub">Выключите, чтобы показывать и обычные уведомления</string>
+    <string name="di_notif_privacy">Режим приватности (Скрыть текст)</string>
+    <string name="di_notif_privacy_sub">Скрывать текст сообщения, показывая только приложение или имя</string>
+    <string name="di_notif_actions">Кнопки быстрых действий</string>
+    <string name="di_notif_actions_sub">Показывать кнопки ответа и управления звонком</string>
+    <string name="di_notif_keep_calls">Закреплять входящие звонки</string>
+    <string name="di_notif_keep_calls_sub">Удерживать карточку вызова до ответа или сброса</string>
+    <string name="di_blocked_apps">Исключенные приложения</string>
+    <string name="di_blocked_apps_count">Исключено приложений: %1$d</string>
+    <string name="di_search_apps">Поиск приложений...</string>
+    <string name="di_clear_all">Очистить</string>
+    <string name="di_save">Сохранить</string>
+
+    <string name="di_sec_media">Медиа и визуализатор</string>
+    <string name="di_sec_media_sub">Стиль звуковой волны, цвет, форма обложки и прогресс</string>
+    <string name="di_media_wave_style">Стиль звуковой волны</string>
+    <string name="di_wave_bars">Полосы</string>
+    <string name="di_wave_sine">Волна</string>
+    <string name="di_wave_dots">Точки</string>
+    <string name="di_media_wave_color">Цвет волны</string>
+    <string name="di_media_show_art">Показывать обложку альбома</string>
+    <string name="di_media_art_round">Круглая обложка</string>
+    <string name="di_media_app_badge">Значок плеера на обложке</string>
+    <string name="di_media_progress">Полоса прогресса и время</string>
+    <string name="di_media_show_paused">Показывать на паузе</string>
+    <string name="di_media_show_paused_sub">Оставлять компактный плеер видимым на паузе</string>
+
+    <string name="di_sec_record">Запись экрана</string>
+    <string name="di_sec_record_sub">Отдельный круг или внутри капсулы, размер, пульс и таймер</string>
+    <string name="di_record_style">Стиль индикатора записи</string>
+    <string name="di_record_detached">Отд. круг</string>
+    <string name="di_record_inline">В капсуле</string>
+    <string name="di_record_circle_size">Размер круга записи</string>
+    <string name="di_record_circle_gap">Отступ круга записи</string>
+    <string name="di_record_pulse">Период мигания точки</string>
+    <string name="di_record_timer">Показывать таймер записи</string>
+
+    <string name="di_sec_events">Системные события и приватность</string>
+    <string name="di_sec_events_sub">Отдельные тумблеры для зарядки, звука, фокуса и Bluetooth</string>
+    <string name="di_event_duration">Длительность показа событий</string>
+    <string name="di_ev_charging">Уведомление о зарядке</string>
+    <string name="di_ev_low_bat">Низкий заряд батареи</string>
+    <string name="di_ev_low_bat_pct">Порог низкого заряда</string>
+    <string name="di_ev_ringer">Беззвучный / Вибрация / Звонок</string>
+    <string name="di_ev_dnd">Не беспокоить / Фокус</string>
+    <string name="di_ev_bluetooth">Подключение Bluetooth</string>
+    <string name="di_ev_privacy_dots">Точки камеры и микрофона</string>
+
+    <string name="di_reset_defaults">Сбросить настройки Dynamic Island</string>
 
     <string name="lg_title">Liquid Glass уведомления</string>
     <string name="lg_sub">Размытие, внутреннее свечение и стеклянный кант карточек уведомлений</string>
@@ -120,4 +236,5 @@
     <string name="lg_enable_sub">Реальное размытие окна и стеклянный блик для шторки и экрана блокировки</string>
     <string name="lg_blur_radius">Радиус размытия стекла</string>
     <string name="lg_rim_strength">Яркость канта и свечения</string>
+    <string name="lg_surface_opacity">Плотность поверхности стекла</string>
 </resources>

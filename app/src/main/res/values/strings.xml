@@ -113,6 +113,122 @@
     <string name="di_offset_x">Horizontal Offset (X)</string>
     <string name="di_offset_y">Vertical Offset (Y)</string>
     <string name="di_preview_test">Preview Animation</string>
+    <string name="di_prev_media">Media</string>
+    <string name="di_prev_notif">Notif</string>
+    <string name="di_prev_record">Rec</string>
+    <string name="di_prev_idle">Idle</string>
+
+    <string name="di_sec_core">Core &amp; Visibility</string>
+    <string name="di_sec_core_sub">Master state, always-on, lockscreen and opacity</string>
+    <string name="di_hide_landscape">Hide in Landscape</string>
+    <string name="di_hide_landscape_sub">Automatically hide during horizontal videos and games</string>
+    <string name="di_hide_lockscreen">Hide on Lock Screen</string>
+    <string name="di_hide_lockscreen_sub">Hide the capsule while the device is locked</string>
+    <string name="di_idle_opacity">Idle Capsule Opacity</string>
+    <string name="di_active_opacity">Active Card Opacity</string>
+
+    <string name="di_sec_geometry_sub">Idle, compact, expanded dimensions and X/Y offsets</string>
+    <string name="di_compact_media_w">Compact Media Width</string>
+    <string name="di_compact_notif_w">Compact Notification Width</string>
+    <string name="di_expanded_w">Expanded Card Width</string>
+    <string name="di_expanded_media_h">Expanded Media Height</string>
+    <string name="di_expanded_notif_h">Expanded Notification Height</string>
+
+    <string name="di_sec_appearance">Appearance &amp; Material</string>
+    <string name="di_sec_appearance_sub">Fill material, corner radius, border glow and aura</string>
+    <string name="di_bg_style">Capsule Fill Material</string>
+    <string name="di_bg_amoled">AMOLED</string>
+    <string name="di_bg_graphite">Graphite</string>
+    <string name="di_bg_midnight">Midnight</string>
+    <string name="di_bg_tinted">Tinted</string>
+    <string name="di_corner_mode">Corner Shape</string>
+    <string name="di_corner_pill">Pill</string>
+    <string name="di_corner_squircle">Squircle</string>
+    <string name="di_corner_custom">Custom</string>
+    <string name="di_corner_radius">Custom Corner Radius</string>
+    <string name="di_border_enabled">Specular Rim Border</string>
+    <string name="di_border_enabled_sub">Thin iOS glass highlight along the capsule edge</string>
+    <string name="di_border_width">Border Thickness</string>
+    <string name="di_border_opacity">Border Opacity</string>
+    <string name="di_border_color">Border Color</string>
+    <string name="di_col_white">White</string>
+    <string name="di_col_dynamic">Dynamic</string>
+    <string name="di_col_blue">Blue</string>
+    <string name="di_col_green">Green</string>
+    <string name="di_col_purple">Purple</string>
+    <string name="di_col_red">Red</string>
+    <string name="di_glow_shadow">Outer Ambient Glow</string>
+    <string name="di_glow_shadow_sub">Soft colored aura behind active capsules</string>
+
+    <string name="di_sec_physics">Physics &amp; Gestures</string>
+    <string name="di_sec_physics_sub">Spring stiffness, bounciness, haptics and touch actions</string>
+    <string name="di_spring_stiffness">Spring Stiffness (Speed)</string>
+    <string name="di_spring_damping">Spring Damping (Stability)</string>
+    <string name="di_haptic">Haptic Feedback</string>
+    <string name="di_haptic_sub">Subtle vibration when tapping or expanding</string>
+    <string name="di_long_press_title">Long Press Behavior</string>
+    <string name="di_action_dismiss">Dismiss</string>
+    <string name="di_action_none">None</string>
+    <string name="di_swipe_dismiss">Swipe to Collapse / Dismiss</string>
+    <string name="di_swipe_dismiss_sub">Fling left, right or up to dismiss active alert</string>
+    <string name="di_idle_bounce">Idle Jelly Bounce</string>
+    <string name="di_idle_bounce_sub">Play spring bounce when tapping the idle capsule</string>
+
+    <string name="di_sec_notifications">Notifications &amp; Privacy</string>
+    <string name="di_sec_notifications_sub">App icons, timeout, privacy filter and blocked apps</string>
+    <string name="di_notif_app_icon">Show Colorful App Icons</string>
+    <string name="di_notif_app_icon_sub">Display real app icons and avatar badges like iOS</string>
+    <string name="di_notif_duration">Auto-Collapse Duration</string>
+    <string name="di_notif_high_only">High Priority &amp; Messages Only</string>
+    <string name="di_notif_high_only_sub">Turn off to also show standard importance alerts</string>
+    <string name="di_notif_privacy">Privacy Mode (Hide Message)</string>
+    <string name="di_notif_privacy_sub">Hide notification text body and show only app or title</string>
+    <string name="di_notif_actions">Show Quick Action Buttons</string>
+    <string name="di_notif_actions_sub">Display reply, mark read and call action pills</string>
+    <string name="di_notif_keep_calls">Pin Incoming Calls</string>
+    <string name="di_notif_keep_calls_sub">Keep call capsule active until answered or dismissed</string>
+    <string name="di_blocked_apps">Blocked Apps</string>
+    <string name="di_blocked_apps_count">%1$d apps excluded from Dynamic Island</string>
+    <string name="di_search_apps">Search installed apps...</string>
+    <string name="di_clear_all">Clear All</string>
+    <string name="di_save">Save</string>
+
+    <string name="di_sec_media">Media &amp; Visualizer</string>
+    <string name="di_sec_media_sub">Audio wave style, color, artwork shape and scrubber</string>
+    <string name="di_media_wave_style">Visualizer Style</string>
+    <string name="di_wave_bars">Bars</string>
+    <string name="di_wave_sine">Sine</string>
+    <string name="di_wave_dots">Dots</string>
+    <string name="di_media_wave_color">Visualizer Color</string>
+    <string name="di_media_show_art">Show Album Artwork</string>
+    <string name="di_media_art_round">Circular Album Artwork</string>
+    <string name="di_media_app_badge">Show Player App Badge</string>
+    <string name="di_media_progress">Show Progress Bar &amp; Time</string>
+    <string name="di_media_show_paused">Keep Visible While Paused</string>
+    <string name="di_media_show_paused_sub">Stay in compact media mode even when paused</string>
+
+    <string name="di_sec_record">Screen Recording</string>
+    <string name="di_sec_record_sub">Split circle or inline style, size, blink speed and timer</string>
+    <string name="di_record_style">Recording Indicator Style</string>
+    <string name="di_record_detached">Split Circle</string>
+    <string name="di_record_inline">Inline Pill</string>
+    <string name="di_record_circle_size">Split Circle Size</string>
+    <string name="di_record_circle_gap">Split Circle Gap</string>
+    <string name="di_record_pulse">Red Dot Blink Period</string>
+    <string name="di_record_timer">Show Live Recording Timer</string>
+
+    <string name="di_sec_events">System Events &amp; Privacy Dots</string>
+    <string name="di_sec_events_sub">Per-event toggles for charging, ringer, focus and BT</string>
+    <string name="di_event_duration">Event Banner Duration</string>
+    <string name="di_ev_charging">Charging Plugged Alert</string>
+    <string name="di_ev_low_bat">Low Battery Alert</string>
+    <string name="di_ev_low_bat_pct">Low Battery Threshold</string>
+    <string name="di_ev_ringer">Silent / Vibrate / Ring Alert</string>
+    <string name="di_ev_dnd">Do Not Disturb / Focus Alert</string>
+    <string name="di_ev_bluetooth">Bluetooth Connected Alert</string>
+    <string name="di_ev_privacy_dots">Camera &amp; Mic Privacy Dots</string>
+
+    <string name="di_reset_defaults">Reset Dynamic Island to Defaults</string>
 
     <string name="lg_title">Liquid Glass Notifications</string>
     <string name="lg_sub">Frosted blur, inner glow and specular glass rim for notification cards</string>
@@ -120,4 +236,5 @@
     <string name="lg_enable_sub">Applies real window blur and glass rim to shade &amp; lockscreen notifications</string>
     <string name="lg_blur_radius">Glass Blur Radius</string>
     <string name="lg_rim_strength">Glass Rim &amp; Inner Glow</string>
+    <string name="lg_surface_opacity">Glass Surface Opacity</string>
 </resources>

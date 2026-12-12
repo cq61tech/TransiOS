@@ -113,6 +113,122 @@
     <string name="di_offset_x">Yatay Konum (X)</string>
     <string name="di_offset_y">Dikey Konum (Y)</string>
     <string name="di_preview_test">Animasyonu Test Et</string>
+    <string name="di_prev_media">Medya</string>
+    <string name="di_prev_notif">Bildirim</string>
+    <string name="di_prev_record">Kayıt</string>
+    <string name="di_prev_idle">Boşta</string>
+
+    <string name="di_sec_core">Temel ve Görünürlük</string>
+    <string name="di_sec_core_sub">Ana durum, sürekli gösterim, kilit ekranı ve opaklık</string>
+    <string name="di_hide_landscape">Yatay Modda Gizle</string>
+    <string name="di_hide_landscape_sub">Yatay video ve oyunlarda adayı otomatik gizle</string>
+    <string name="di_hide_lockscreen">Kilit Ekranında Gizle</string>
+    <string name="di_hide_lockscreen_sub">Cihaz kilitliyken Dinamik Ada\'yı gizle</string>
+    <string name="di_idle_opacity">Boşta Kapsül Opaklığı</string>
+    <string name="di_active_opacity">Aktif Kart Opaklığı</string>
+
+    <string name="di_sec_geometry_sub">Boşta, kompakt, genişletilmiş boyutlar ve X/Y konumu</string>
+    <string name="di_compact_media_w">Kompakt Medya Genişliği</string>
+    <string name="di_compact_notif_w">Kompakt Bildirim Genişliği</string>
+    <string name="di_expanded_w">Geniş Kart Maksimum Genişlik</string>
+    <string name="di_expanded_media_h">Geniş Medya Yüksekliği</string>
+    <string name="di_expanded_notif_h">Geniş Bildirim Yüksekliği</string>
+
+    <string name="di_sec_appearance">Görünüm ve Materyal</string>
+    <string name="di_sec_appearance_sub">Dolgu materyali, köşe şekli, kenarlık ve dış parlama</string>
+    <string name="di_bg_style">Kapsül Dolgu Materyali</string>
+    <string name="di_bg_amoled">AMOLED</string>
+    <string name="di_bg_graphite">Grafit</string>
+    <string name="di_bg_midnight">Gece</string>
+    <string name="di_bg_tinted">Renkli</string>
+    <string name="di_corner_mode">Köşe Şekli</string>
+    <string name="di_corner_pill">Kapsül</string>
+    <string name="di_corner_squircle">Yumuşak</string>
+    <string name="di_corner_custom">Özel</string>
+    <string name="di_corner_radius">Özel Köşe Yarıçapı</string>
+    <string name="di_border_enabled">Cam Kenar Çizgisi</string>
+    <string name="di_border_enabled_sub">Kapsül çevresinde ince iOS cam parlaması</string>
+    <string name="di_border_width">Kenarlık Kalınlığı</string>
+    <string name="di_border_opacity">Kenarlık Opaklığı</string>
+    <string name="di_border_color">Kenarlık Rengi</string>
+    <string name="di_col_white">Beyaz</string>
+    <string name="di_col_dynamic">Dinamik</string>
+    <string name="di_col_blue">Mavi</string>
+    <string name="di_col_green">Yeşil</string>
+    <string name="di_col_purple">Mor</string>
+    <string name="di_col_red">Kırmızı</string>
+    <string name="di_glow_shadow">Dış Ortam Parlaması</string>
+    <string name="di_glow_shadow_sub">Aktif kapsüllerin arkasında yumuşak renkli hale</string>
+
+    <string name="di_sec_physics">Yay Fiziği ve Hareketler</string>
+    <string name="di_sec_physics_sub">Yay sertliği, esneklik, titreşim ve dokunma eylemleri</string>
+    <string name="di_spring_stiffness">Yay Sertliği (Hız)</string>
+    <string name="di_spring_damping">Yay Sönümleme (Kararlılık)</string>
+    <string name="di_haptic">Dokunsal Titreşim</string>
+    <string name="di_haptic_sub">Dokunurken ve genişletirken hafif titreşim</string>
+    <string name="di_long_press_title">Uzun Basma Davranışı</string>
+    <string name="di_action_dismiss">Kapat</string>
+    <string name="di_action_none">Yok</string>
+    <string name="di_swipe_dismiss">Kaydırarak Kapat</string>
+    <string name="di_swipe_dismiss_sub">Sola, sağa veya yukarı kaydırarak bildirimi kapat</string>
+    <string name="di_idle_bounce">Boşta Zıplama Efekti</string>
+    <string name="di_idle_bounce_sub">Boş kapsüle dokununca jöle yay animasyonu oynat</string>
+
+    <string name="di_sec_notifications">Bildirimler ve Gizlilik</string>
+    <string name="di_sec_notifications_sub">Uygulama ikonları, süre, gizlilik ve uygulama engelleme</string>
+    <string name="di_notif_app_icon">Renkli Uygulama İkonlarını Göster</string>
+    <string name="di_notif_app_icon_sub">iOS gibi gerçek uygulama ikonları ve profil rozetleri</string>
+    <string name="di_notif_duration">Otomatik Kapanma Süresi</string>
+    <string name="di_notif_high_only">Yalnızca Yüksek Öncelik ve Mesajlar</string>
+    <string name="di_notif_high_only_sub">Kapatılırsa normal öncelikli bildirimler de gösterilir</string>
+    <string name="di_notif_privacy">Gizlilik Modu (Mesajı Gizle)</string>
+    <string name="di_notif_privacy_sub">Bildirim içeriğini gizle, yalnızca başlık veya uygulamayı göster</string>
+    <string name="di_notif_actions">Hızlı İşlem Butonlarını Göster</string>
+    <string name="di_notif_actions_sub">Yanıtla, okundu işaretle ve arama butonlarını göster</string>
+    <string name="di_notif_keep_calls">Gelen Aramaları Sabitle</string>
+    <string name="di_notif_keep_calls_sub">Arama kartını yanıtlanana veya kapatılana kadar açık tut</string>
+    <string name="di_blocked_apps">Engellenen Uygulamalar</string>
+    <string name="di_blocked_apps_count">%1$d uygulama Dinamik Ada\'dan hariç tutuldu</string>
+    <string name="di_search_apps">Yüklü uygulamalarda ara...</string>
+    <string name="di_clear_all">Temizle</string>
+    <string name="di_save">Kaydet</string>
+
+    <string name="di_sec_media">Medya ve Ses Dalgası</string>
+    <string name="di_sec_media_sub">Dalga stili, rengi, kapak şekli ve ilerleme çubuğu</string>
+    <string name="di_media_wave_style">Ses Dalgası Stili</string>
+    <string name="di_wave_bars">Çubuk</string>
+    <string name="di_wave_sine">Dalga</string>
+    <string name="di_wave_dots">Nokta</string>
+    <string name="di_media_wave_color">Ses Dalgası Rengi</string>
+    <string name="di_media_show_art">Albüm Kapağını Göster</string>
+    <string name="di_media_art_round">Yuvarlak Albüm Kapağı</string>
+    <string name="di_media_app_badge">Oynatıcı Uygulama Rozeti</string>
+    <string name="di_media_progress">İlerleme Çubuğu ve Süre</string>
+    <string name="di_media_show_paused">Duraklatılınca Göster</string>
+    <string name="di_media_show_paused_sub">Müzik duraklatılsa da kompakt kapsülde kal</string>
+
+    <string name="di_sec_record">Ekran Kaydı</string>
+    <string name="di_sec_record_sub">Ayrık daire veya kapsül içi, boyut, hız ve sayaç</string>
+    <string name="di_record_style">Kayıt Göstergesi Stili</string>
+    <string name="di_record_detached">Ayrık Daire</string>
+    <string name="di_record_inline">Kapsül İçi</string>
+    <string name="di_record_circle_size">Ayrık Daire Boyutu</string>
+    <string name="di_record_circle_gap">Ayrık Daire Mesafesi</string>
+    <string name="di_record_pulse">Kırmızı Nokta Yanıp Sönme Hızı</string>
+    <string name="di_record_timer">Canlı Kayıt Sayacını Göster</string>
+
+    <string name="di_sec_events">Sistem Olayları ve Gizlilik</string>
+    <string name="di_sec_events_sub">Şarj, düşük pil eşiği, zil, odak ve BT anahtarları</string>
+    <string name="di_event_duration">Olay Gösterim Süresi</string>
+    <string name="di_ev_charging">Şarj Bağlantı Uyarısı</string>
+    <string name="di_ev_low_bat">Düşük Pil Uyarısı</string>
+    <string name="di_ev_low_bat_pct">Düşük Pil Eşiği</string>
+    <string name="di_ev_ringer">Sessiz / Titreşim / Zil Uyarısı</string>
+    <string name="di_ev_dnd">Rahatsız Etmeyin / Odak Uyarısı</string>
+    <string name="di_ev_bluetooth">Bluetooth Bağlantı Uyarısı</string>
+    <string name="di_ev_privacy_dots">Kamera ve Mikrofon Noktaları</string>
+
+    <string name="di_reset_defaults">Dinamik Ada Ayarlarını Sıfırla</string>
 
     <string name="lg_title">Liquid Glass Bildirimler</string>
     <string name="lg_sub">Bildirim paneli kartlarında buzlu bulanıklık, iç parlama ve cam kenarlık</string>
@@ -120,4 +236,5 @@
     <string name="lg_enable_sub">Panel ve kilit ekranı bildirimlerine gerçek cam bulanıklığı ve parlak kenar uygular</string>
     <string name="lg_blur_radius">Cam Bulanıklık Yoğunluğu</string>
     <string name="lg_rim_strength">Cam Kenarlık ve İç Parlama</string>
+    <string name="lg_surface_opacity">Cam Yüzey Opaklığı</string>
 </resources>
